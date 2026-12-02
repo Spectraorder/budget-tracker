@@ -259,61 +259,67 @@ function pageHead(title, { sub = '', right = '', back = '' } = {}) {
 /** Income for the month: total, how it compares, earned against spent, and where it came from. */
 function incomeCard(ov) {
   const prevName = monthName(shiftMonth(ov.month, -1), { month: 'long' });
-  const net = ov.income - ov.spent;
-  const scale = Math.max(ov.income, ov.spent, 1);
+  const monthLong = monthName(ov.month, { month: 'long' });
   const diff = ov.income - ov.prevIncome;
   const compare = ov.prevIncome
     ? (ov.isCurrent ? `${fmt(ov.prevIncome)} in all of ${prevName}` : `<b class="${diff >= 0 ? 'pos' : 'neg'}">${fmt(Math.abs(diff))} ${diff >= 0 ? 'more' : 'less'}</b> than ${prevName}`)
     : ov.avgIncome ? `Usually ${fmt(ov.avgIncome)} a month` : '';
   const deposits = `#/activity?cat=Income&month=${ov.month}`;
-  // This month: what to expect. Your own amount (set on the Budgets page), else the last 3 months.
-  const expected = ov.isCurrent ? (ov.plannedIncome || ov.avgIncome || ov.prevIncome) : 0;
-  const basis = ov.plannedIncome ? 'your expected income · <a href="#/budgets">change</a>' : `based on ${ov.avgIncome ? 'the last 3 months' : prevName}`;
-  const expectBlock = expected ? `
-      <div class="expect">
-        <div class="expect-top small"><span class="sec">Expected this month</span><b class="num">${ov.plannedIncome ? '' : 'about '}${fmt(expected)}</b></div>
-        <div class="meta">${ov.income >= expected ? 'All of the expected income is in' : `${fmt(Math.max(0, expected - ov.income))} still to come`} · ${basis}</div>
-      </div>` : '';
-  // Spending is compared with what you'd have earned by today at that rate (expected ÷ days × day),
-  // since paychecks land on a few days but spending is spread out
-  const byToday = expected ? (expected / ov.daysInMonth) * ov.dayNum : 0;
-  const paceNet = byToday - ov.spent;
-  const flowScale = Math.max(byToday, ov.spent, ov.income, 1);
-  const pending = (ov.expectedIncome || []).map((r) => `
-      <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}" class="expected-row">${tile(r)}
-        <span class="grow ellipsis">${esc(nice(r.merchant))}<span class="meta" style="display:block">Expected around ${esc(shortDay(r.expectedDate))} · ${r.n > 1 ? `${r.n} deposits` : 'like'} last month</span></span>
-        <span class="amount muted">~${fmt(r.amount)}</span></a>`).join('');
+
+  // Income for the whole month in one bar: solid = what's arrived, striped = still expected.
+  // Pay lands at the end of the month, so this is against the month, not the day.
+  const expected = ov.plannedIncome || ov.avgIncome || ov.prevIncome || 0;
+  const scale = Math.max(expected, ov.income, 1);
+  const next = (ov.expectedIncome || [])[0];
+  const incomeBar = `
+      <div class="flow">
+        <div class="flow-row"><span class="flow-label">Income</span>
+          <span class="flow-track stack" role="img" aria-label="${fmt(ov.income)} of ${fmt(expected)} expected in ${esc(monthLong)}">
+            <span style="width:${(ov.income / scale) * 100}%;background:var(--pos)"></span>
+            ${expected > ov.income ? `<span class="striped" style="width:${((expected - ov.income) / scale) * 100}%"></span>` : ''}
+          </span>
+          <span class="flow-num">${fmt(ov.income)} <span class="muted">/ ${fmt(expected)}</span></span></div>
+      </div>
+      <div class="meta inc-note">${ov.income >= expected ? `All of the expected ${fmt(expected)} is in`
+        : `${fmt(expected - ov.income)} still to come${next && ov.isCurrent ? ` · paycheck around ${esc(shortDay(next.expectedDate))}` : ''}`}
+        · ${ov.plannedIncome ? 'your expected income · <a href="#/budgets">change</a>' : `usual income, <a href="#/budgets">set yours</a>`}</div>`;
+
+  // Living pace: the Living budget spread evenly over the month, against what Living has spent
+  const living = ov.buckets.find((b) => b.key === 'Living');
+  let pace = '';
+  if (living?.limit) {
+    const day = ov.isCurrent ? ov.dayNum : ov.daysInMonth;
+    const perDay = living.limit / ov.daysInMonth;
+    const byToday = perDay * day;
+    const pScale = Math.max(byToday, living.spent, 1);
+    const net = byToday - living.spent;
+    pace = `
+      <div class="pace-block">
+        <div class="flow">
+          <div class="flow-row"><span class="flow-label">${ov.isCurrent ? 'Living pace' : 'Living'}</span><span class="flow-track"><span class="striped-accent" style="width:${(byToday / pScale) * 100}%"></span></span><span class="flow-num">${fmt(byToday)}</span></div>
+          <div class="flow-row"><span class="flow-label">Spent</span><span class="flow-track"><span style="width:${(Math.max(0, living.spent) / pScale) * 100}%;background:${net >= 0 ? 'var(--accent)' : 'var(--neg)'}"></span></span><span class="flow-num">${fmt(living.spent)}</span></div>
+        </div>
+        <div class="flow-net ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? `${fmt(net)} under` : `${fmt(-net)} over`} ${ov.isCurrent ? 'the Living pace so far' : 'the Living budget'}</div>
+        <div class="meta">Living ${fmt(living.limit)} ÷ ${ov.daysInMonth} days = ${fmt(perDay)} a day${ov.isCurrent ? ` · day ${ov.dayNum}` : ''}</div>
+      </div>`;
+  }
+
   return `<section class="card income tint-pos">
     <div class="card-head"><h2>Income</h2><a href="${deposits}">Deposits</a></div>
     <div class="card-foot">
       <div class="inc-fig num ${ov.income ? 'pos' : 'muted'}" data-count="${ov.income}">${fmt(ov.income)}</div>
       ${compare ? `<div class="small sec">${compare}</div>` : ''}
-      ${expectBlock}
-      ${expected ? `
-      <div class="flow" role="img" aria-label="Earned ${fmt(ov.income)}, expected by today ${fmt(byToday)}, spent ${fmt(ov.spent)}">
-        <div class="flow-row"><span class="flow-label">Income</span>
-          <span class="flow-track stack">
-            <span style="width:${(Math.min(ov.income, flowScale) / flowScale) * 100}%;background:var(--pos)" title="Earned ${fmt(ov.income)}"></span>
-            ${byToday > ov.income ? `<span class="striped" style="width:${((byToday - ov.income) / flowScale) * 100}%" title="Expected by today ${fmt(byToday)}"></span>` : ''}
-          </span>
-          <span class="flow-num">${fmt(ov.income)} <span class="muted">/ ${fmt(byToday)}</span></span></div>
-        <div class="flow-row"><span class="flow-label">Spent</span><span class="flow-track"><span style="width:${(ov.spent / flowScale) * 100}%;background:var(--accent)"></span></span><span class="flow-num">${fmt(ov.spent)}</span></div>
-      </div>
-      <div class="flow-key small muted"><span><i style="background:var(--pos)"></i>Earned</span><span><i class="striped"></i>Expected by today</span><span><i style="background:var(--accent)"></i>Spent</span></div>
-      <div class="flow-net ${paceNet >= 0 ? 'pos' : 'neg'}">${paceNet >= 0 ? `${fmt(paceNet)} under` : `${fmt(-paceNet)} over`} what you'd earn by today</div>
-      <div class="meta">${fmt(expected)} ÷ ${ov.daysInMonth} days = ${fmt(expected / ov.daysInMonth)} a day · day ${ov.dayNum}</div>`
-      : `
-      <div class="flow" role="img" aria-label="Earned ${fmt(ov.income)}, spent ${fmt(ov.spent)}">
-        <div class="flow-row"><span class="flow-label">Earned</span><span class="flow-track"><span style="width:${(ov.income / scale) * 100}%;background:var(--pos)"></span></span><span class="flow-num">${fmt(ov.income)}</span></div>
-        <div class="flow-row"><span class="flow-label">Spent</span><span class="flow-track"><span style="width:${(ov.spent / scale) * 100}%;background:var(--accent)"></span></span><span class="flow-num">${fmt(ov.spent)}</span></div>
-      </div>
-      <div class="flow-net ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? `${fmt(net)} left over` : `${fmt(-net)} more spent than earned`}${ov.isCurrent ? ' so far' : ''}</div>`}
+      ${expected ? incomeBar : ''}
+      ${pace}
     </div>
-    ${ov.incomeSources.length || pending ? `<div class="rows">${ov.incomeSources.map((r) => `
+    ${ov.incomeSources.length || (ov.expectedIncome || []).length ? `<div class="rows">${ov.incomeSources.map((r) => `
       <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}">${tile(r)}
         <span class="grow ellipsis">${esc(nice(r.merchant))}<span class="meta" style="display:block">${r.n} deposit${r.n > 1 ? 's' : ''} · last ${esc(shortDay(r.lastDate))}</span></span>
-        <span class="amount in">+${fmt(r.amount)}</span></a>`).join('')}${pending}</div>`
-      : `<div class="card-foot small muted" style="padding-top:0">No income yet ${ov.isCurrent ? 'this month' : `in ${esc(monthName(ov.month, { month: 'long' }))}`}</div>`}
+        <span class="amount in">+${fmt(r.amount)}</span></a>`).join('')}${(ov.expectedIncome || []).map((r) => `
+      <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}" class="expected-row">${tile(r)}
+        <span class="grow ellipsis">${esc(nice(r.merchant))}<span class="meta" style="display:block">Expected around ${esc(shortDay(r.expectedDate))} · like last month</span></span>
+        <span class="amount muted">~${fmt(r.amount)}</span></a>`).join('')}</div>`
+      : `<div class="card-foot small muted" style="padding-top:0">No income yet ${ov.isCurrent ? 'this month' : `in ${esc(monthLong)}`}</div>`}
   </section>`;
 }
 

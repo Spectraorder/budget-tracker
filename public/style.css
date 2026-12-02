@@ -744,7 +744,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .expected-row .tile { opacity: 0.6; }
 .expected-row .grow { color: var(--ink-2); }
 .flow { display: grid; gap: 8px; margin-top: 16px; }
-.flow-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
+.flow-row { display: grid; grid-template-columns: 80px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
 .flow-label { color: var(--ink-2); }
 .flow-track { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
 .flow-track span { display: block; height: 100%; border-radius: 4px; }
@@ -906,3 +906,9 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 /* Budgets page: expected income field inside the income tile */
 .bi-expect { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 16px; margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .bi-expect .limit-field { margin: 0; }
+
+/* Income card: the note under the income bar, and the Living pace block */
+.inc-note { margin-top: 6px; }
+.inc-note a { color: var(--accent-text); }
+.pace-block { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--line); }
+.flow-track span.striped-accent { background: repeating-linear-gradient(135deg, var(--accent) 0 3px, color-mix(in srgb, var(--accent) 40%, transparent) 3px 6px); }

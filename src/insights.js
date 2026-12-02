@@ -120,7 +120,7 @@ export function budgetModel(byCat, limits = {}, averages = {}) {
       limit: hasLimit ? round(cats.reduce((s, c) => s + (c.limit || 0), 0)) : null,
       average: round(cats.reduce((s, c) => s + c.average, 0)),
     };
-  }).sort(bySpent);
+  }).sort((a, b) => (a.key === 'Everything else') - (b.key === 'Everything else') || bySpent(a, b)); // the catch-all group always last
   const buckets = BUCKETS.map((b) => {
     const gs = groups.filter((g) => g.bucket === b.key);
     return {
