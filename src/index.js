@@ -265,7 +265,7 @@ route('PUT', '/api/settings', async (env, req) => {
 });
 
 route('POST', '/api/test-email', async (env) => {
-  const r = await sendEmail(env, 'Test email from your budget app', '<p>Email alerts are working.</p>');
+  const r = await sendEmail(env, 'Test email from Margin', '<p>Email alerts are working.</p>');
   return r.skipped ? json({ error: env.ALERT_EMAIL ? 'Email is not set up: add the RESEND_API_KEY secret' : 'Email is not set up: RESEND_API_KEY and ALERT_EMAIL are missing' }, 400) : { ok: true };
 });
 
