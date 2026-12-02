@@ -488,9 +488,31 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
   .filter-row { flex: none; overflow: visible; margin: 0; padding: 0; }
   .filter-row .filter-btn { flex: none; max-width: 200px; height: 44px; }
 }
-.range-fields { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 12px; margin-top: 8px; }
-.range-fields input { width: 100%; font-family: var(--mono); color-scheme: dark; }
-.range-fields .sheet-label { display: block; margin: 0 0 8px; }
+/* Custom range calendar: tap the first day, then the last; the days between get a band */
+.rp-ends { display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 8px; margin-top: 12px; }
+.rp-end { display: grid; gap: 2px; padding: 10px 12px; border-radius: 12px; text-align: left; background: var(--raised); box-shadow: inset 0 0 0 1px var(--line-2); transition: box-shadow 150ms var(--ease), background-color 150ms var(--ease); }
+.rp-end .sheet-label { margin: 0; }
+.rp-end b { font-weight: 500; font-size: 15px; font-variant-numeric: tabular-nums; }
+.rp-end.on { background: var(--accent-wash); box-shadow: inset 0 0 0 1.5px var(--accent); }
+.rp-arrow { color: var(--ink-3); display: grid; }
+.rp-arrow .i { width: 16px; height: 16px; }
+.rp-cal { margin-top: 16px; }
+.rp-head { display: flex; align-items: center; justify-content: space-between; margin-bottom: 8px; }
+.rp-head b { font-weight: 500; font-size: 15px; }
+.rp-grid { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); row-gap: 4px; }
+.rp-wd { text-align: center; font-size: 11px; line-height: 20px; font-weight: 500; color: var(--ink-3); }
+.rp-grid button { position: relative; height: 40px; display: grid; place-items: center; font-size: 14px; color: var(--ink); font-variant-numeric: tabular-nums; }
+.rp-grid button span { position: relative; z-index: 1; width: 36px; height: 36px; display: grid; place-items: center; border-radius: 50%; transition: background-color 120ms var(--ease); }
+.rp-grid button:hover:not([disabled]) span { background: var(--raised); }
+.rp-grid button[disabled] { color: var(--ink-3); opacity: 0.4; cursor: default; }
+.rp-grid button.today span { box-shadow: inset 0 0 0 1.5px var(--ink-3); }
+.rp-grid button.in::before { content: ""; position: absolute; inset: 2px 0; background: var(--accent-wash); }
+.rp-grid button.start::before { left: 50%; }
+.rp-grid button.end::before { right: 50%; }
+.rp-grid button.start.end::before { display: none; }
+.rp-grid button.start span, .rp-grid button.end span { background: var(--accent); color: var(--accent-ink); font-weight: 500; }
+.rp-days { margin-top: 12px; text-align: center; }
+#apply[disabled] { opacity: 0.5; cursor: default; }
 
 /* Category filter button */
 .filter-btn {

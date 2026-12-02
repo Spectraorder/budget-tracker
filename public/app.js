@@ -1220,24 +1220,91 @@ function activitySummary(el, sum, { showCats, onRange, onCat }) {
   el.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => onCat(b.dataset.cat)));
 }
 
-/** Custom date range: two date fields in a sheet. */
+/**
+ * Custom date range: a calendar where you tap the first day, then the last.
+ * The From / To boxes show the picks and choose which end the next tap sets.
+ */
 function pickRange(onApply) {
-  const cur = state.range.key === 'custom' ? state.range : { from: daysAgo(29), to: todayStr() };
+  const today = todayStr();
+  const cur = state.range.key === 'custom' ? state.range : { from: daysAgo(29), to: today };
+  let from = cur.from;
+  let to = cur.to || today;
+  let editing = 'from'; // which end the next tap sets
+  let view = to.slice(0, 7); // month on screen
+  let hover = null;
+  const longDay = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' });
+
   const s = openSheet(`
     <div class="sheet-head"><div class="grow"><div class="title">Custom range</div></div></div>
-    <div class="range-fields">
-      <label><span class="sheet-label">From</span><input type="date" id="rfrom" value="${esc(cur.from)}" max="${todayStr()}"></label>
-      <label><span class="sheet-label">To</span><input type="date" id="rto" value="${esc(cur.to || todayStr())}" max="${todayStr()}"></label>
+    <div class="rp-ends" role="group" aria-label="Range ends">
+      <button type="button" class="rp-end" data-end="from"><span class="sheet-label">From</span><b></b></button>
+      <span class="rp-arrow" aria-hidden="true">${icon('right')}</span>
+      <button type="button" class="rp-end" data-end="to"><span class="sheet-label">To</span><b></b></button>
     </div>
-    <div style="display:flex;gap:8px;margin-top:20px"><button class="btn secondary" id="cancel" style="flex:1">Cancel</button><button class="btn" id="apply" style="flex:2">Show</button></div>`);
+    <div class="rp-cal"></div>
+    <div class="rp-days small sec"></div>
+    <div style="display:flex;gap:8px;margin-top:16px"><button class="btn secondary" id="cancel" style="flex:1">Cancel</button><button class="btn" id="apply" style="flex:2"></button></div>`);
+
+  const paint = () => {
+    // the range as it would be with the hovered day, while choosing the second end
+    let a = from; let b = to;
+    if (hover && editing === 'to' && from) { a = from; b = hover; }
+    if (a && b && a > b) [a, b] = [b, a];
+    s.querySelectorAll('.rp-end').forEach((e) => {
+      const which = e.dataset.end;
+      e.classList.toggle('on', which === editing);
+      e.querySelector('b').textContent = (which === 'from' ? from : to) ? longDay(which === 'from' ? from : to) : 'Pick a day';
+    });
+    const [y, m] = view.split('-').map(Number);
+    const lead = new Date(y, m - 1, 1).getDay();
+    const dim = new Date(y, m, 0).getDate();
+    let cells = '';
+    for (let i = 0; i < lead; i++) cells += '<span aria-hidden="true"></span>';
+    for (let d = 1; d <= dim; d++) {
+      const iso = `${view}-${String(d).padStart(2, '0')}`;
+      const inRange = a && b && iso >= a && iso <= b;
+      const cls = [inRange ? 'in' : '', iso === a ? 'start' : '', iso === b ? 'end' : '', iso === today ? 'today' : ''].filter(Boolean).join(' ');
+      cells += `<button type="button" class="${cls}" data-day="${iso}" ${iso > today ? 'disabled' : ''} aria-pressed="${iso === from || iso === to}" aria-label="${esc(longDay(iso))}"><span>${d}</span></button>`;
+    }
+    s.querySelector('.rp-cal').innerHTML = `
+      <div class="rp-head">
+        <button type="button" class="icon-btn" data-step="-1" aria-label="Previous month">${icon('left')}</button>
+        <b>${esc(monthName(view))}</b>
+        <button type="button" class="icon-btn" data-step="1" aria-label="Next month" ${view >= today.slice(0, 7) ? 'disabled' : ''}>${icon('right')}</button>
+      </div>
+      <div class="rp-grid">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w) => `<span class="rp-wd" aria-hidden="true">${w}</span>`).join('')}${cells}</div>`;
+    const days = a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1 : 0;
+    s.querySelector('.rp-days').textContent = days ? `${days} day${days > 1 ? 's' : ''}` : editing === 'to' ? 'Now pick the last day' : 'Pick the first day';
+    const apply = s.querySelector('#apply');
+    apply.disabled = !(from && to);
+    apply.textContent = from && to ? `Show ${from === to ? shortDay(from) : `${shortDay(a)} – ${shortDay(b)}`}` : 'Show';
+
+    s.querySelectorAll('[data-step]').forEach((btn) => (btn.onclick = () => { view = addMonthStr(view, Number(btn.dataset.step)); paint(); }));
+    s.querySelectorAll('[data-day]').forEach((btn) => {
+      btn.onclick = () => {
+        const d = btn.dataset.day;
+        if (editing === 'from') { from = d; if (to && to < d) to = null; editing = 'to'; }
+        else { if (from && d < from) { to = from; from = d; } else to = d; editing = 'from'; }
+        hover = null; paint();
+      };
+      btn.onpointerenter = () => { if (editing === 'to' && from && hover !== btn.dataset.day) { hover = btn.dataset.day; paint(); } };
+    });
+  };
+  s.querySelectorAll('.rp-end').forEach((e) => (e.onclick = () => {
+    editing = e.dataset.end;
+    const d = editing === 'from' ? from : to;
+    if (d) view = d.slice(0, 7);
+    paint();
+  }));
+  s.querySelector('.rp-cal').onpointerleave = () => { if (hover) { hover = null; paint(); } };
+  paint();
   s.querySelector('#cancel').onclick = () => closeSheet();
   s.querySelector('#apply').onclick = () => {
-    let from = s.querySelector('#rfrom').value;
-    let to = s.querySelector('#rto').value;
-    if (!from || !to) return toast('Pick both dates');
-    if (from > to) [from, to] = [to, from];
+    if (!from || !to) return;
+    let a = from; let b = to;
+    if (a > b) [a, b] = [b, a];
     closeSheet();
-    onApply({ key: 'custom', from, to, label: from === to ? shortDay(from) : `${shortDay(from)} – ${shortDay(to)}` });
+    onApply({ key: 'custom', from: a, to: b, label: a === b ? shortDay(a) : `${shortDay(a)} – ${shortDay(b)}` });
   };
 }
 
