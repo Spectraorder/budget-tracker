@@ -240,7 +240,7 @@ function incomeCard(ov) {
     ? (ov.isCurrent ? `${fmt(ov.prevIncome)} in all of ${prevName}` : `<b class="${diff >= 0 ? 'pos' : 'neg'}">${fmt(Math.abs(diff))} ${diff >= 0 ? 'more' : 'less'}</b> than ${prevName}`)
     : ov.avgIncome ? `Usually ${fmt(ov.avgIncome)} a month` : '';
   const deposits = `#/activity?cat=Income&month=${ov.month}`;
-  return `<section class="card income">
+  return `<section class="card income tint-pos">
     <div class="card-head"><h2>Income</h2><a href="${deposits}">Deposits</a></div>
     <div class="card-foot">
       <div class="inc-fig num ${ov.income ? 'pos' : 'muted'}" data-count="${ov.income}">${fmt(ov.income)}</div>
@@ -656,7 +656,7 @@ async function renderOverview() {
 
     <div class="grid two fade-in">
       <div class="stack">
-        <section class="card hero">
+        <section class="card hero tint-accent">
           <div class="hero-top">
             <div><div class="label">Spent ${ov.isCurrent ? 'so far' : `in ${monthName(ov.month, { month: 'long' })}`}</div>
               <div class="figure" data-count="${ov.spent}">${fmt(ov.spent)}</div></div>
@@ -668,7 +668,7 @@ async function renderOverview() {
             <span><i style="background:var(--ink-3);opacity:.55"></i>${esc(prevName)}</span></div>
         </section>
 
-        <section class="card">
+        <section class="card tint-violet">
           <div class="card-head"><h2>Budgets</h2><a href="#/budgets">${budgeted.length ? 'Edit' : 'Set up'}</a></div>
           ${budgeted.length ? `<div class="bblocks">${budgeted.map((b) => budgetBlock(b, ov)).join('')}</div>`
             : `<div class="card-foot small sec">Set a Bills budget and a Living budget, and every category gets a limit automatically.</div>`}
@@ -680,7 +680,7 @@ async function renderOverview() {
       <div class="stack">
         ${incomeCard(ov)}
 
-        <section class="card">
+        <section class="card tint-gold">
           <div class="card-head"><h2>Coming up</h2><a href="#/recurring">${fmt(rec.monthlyTotal)}/mo</a></div>
           ${soon.length ? `<div class="rows">${soon.map((r) => `
             <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}"><span class="cal">${esc(monthName(r.nextDate.slice(0, 7), { month: 'short' }))}<b>${Number(r.nextDate.slice(8))}</b></span>
@@ -689,20 +689,20 @@ async function renderOverview() {
             : '<div class="card-foot small muted">No recurring charges due soon</div>'}
         </section>
 
-        <section class="card">
+        <section class="card tint-teal">
           <div class="card-head"><h2>Net worth</h2><a href="#/accounts">Accounts</a></div>
           <div class="card-foot"><div class="amount" style="text-align:left;font-size:22px;line-height:28px">${fmt(ov.netWorth.total)}</div>
             <div class="meta" style="margin-top:4px">${fmt(ov.netWorth.assets)} assets · ${fmt(ov.netWorth.liabilities)} owed</div></div>
         </section>
 
-        ${ov.topMerchants.length ? `<section class="card">
+        ${ov.topMerchants.length ? `<section class="card tint-pink">
           <div class="card-head"><h2>Top merchants</h2></div>
           <div class="rows">${ov.topMerchants.map((m) => `
             <a href="#/activity?merchant=${encodeURIComponent(m.merchant)}">${tile(m)}<span class="grow ellipsis">${esc(nice(m.merchant))}
               <span class="meta" style="display:block">${m.n} purchase${m.n > 1 ? 's' : ''}</span></span><span class="amount">${fmt(m.spent)}</span></a>`).join('')}</div>
         </section>` : ''}
 
-        <section class="card">
+        <section class="card tint-orange">
           <div class="card-head"><h2>Recent</h2><a href="#/activity">All activity</a></div>
           <div class="rows" id="recent">${recent.rows.map(txRow).join('')}</div>
         </section>
@@ -780,10 +780,10 @@ async function renderRecurring() {
 
   $app.innerHTML = `${pageHead('Recurring', { sub: 'Subscriptions and bills found in your history' })}
     <div class="stats fade-in">
-      <div class="card stat"><div class="small sec">Per month</div><div class="figure" data-count="${rec.monthlyTotal}">${fmt(rec.monthlyTotal)}</div></div>
-      <div class="card stat"><div class="small sec">Per year</div><div class="figure" data-count="${rec.monthlyTotal * 12}">${fmt(rec.monthlyTotal * 12)}</div></div>
+      <div class="card stat tint-gold"><div class="small sec">Per month</div><div class="figure" data-count="${rec.monthlyTotal}">${fmt(rec.monthlyTotal)}</div></div>
+      <div class="card stat tint-teal"><div class="small sec">Per year</div><div class="figure" data-count="${rec.monthlyTotal * 12}">${fmt(rec.monthlyTotal * 12)}</div></div>
     </div>
-    ${rec.items.length ? '<section class="card rcal" id="rcal"></section>' : ''}
+    ${rec.items.length ? '<section class="card rcal tint-gold" id="rcal"></section>' : ''}
     ${groups.length ? groups.map(([label, list]) => `<div class="section-title">${label}</div>
       <section class="card"><div class="rows">${list.map((r) => `
         <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}"><span class="cal">${esc(monthName(r.nextDate.slice(0, 7), { month: 'short' }))}<b>${Number(r.nextDate.slice(8))}</b></span>
@@ -981,7 +981,7 @@ async function renderActivity(params) {
           ${icon('sort', 'lead')}<span class="ellipsis">${esc(sortLabel)}</span>${icon('chevron', 'chev')}</button>
       </div>
     </div>
-    <section class="card act-sum fade-in" id="summary" aria-live="polite"></section>
+    <section class="card act-sum tint-accent fade-in" id="summary" aria-live="polite"></section>
     <div id="list" class="fade-in"></div><div id="more" style="margin-top:16px"></div>`;
 
   // Summary card: totals, a bar chart over the range, and the split by category.
@@ -1386,7 +1386,7 @@ async function renderBudgets() {
       : gs.filter((g) => g.spent > 0).map((g) => ({ value: g.spent, color: g.color }));
     const st = statusOf(b.spent, b.limit);
     const left = (b.limit || 0) - b.spent;
-    return `<section class="card bucket">
+    return `<section class="card bucket" style="--tint:${b.color}">
       <div class="hero-ring small-ring">
         ${ring({ size: 168, stroke: 14, limit: b.limit || b.spent || 1, segments,
           track: st === 'over' ? 'color-mix(in srgb, var(--neg) 30%, var(--raised))' : 'var(--raised)' })}
@@ -1413,7 +1413,7 @@ async function renderBudgets() {
   const groupCard = (g) => {
     const st = statusOf(g.spent, g.limit);
     const pct = g.limit ? Math.round((g.spent / g.limit) * 100) : null;
-    return `<section class="card gcard">
+    return `<section class="card gcard" style="--tint:${g.color}">
       <div class="gcard-top">
         <div class="gring">${ring({ size: 64, stroke: 7, limit: g.limit || g.spent || 1, segments: [{ value: g.spent, color: st === 'over' ? 'var(--neg)' : g.color }] })}
           <span class="gring-label num">${pct != null ? `${pct}%` : '—'}</span></div>
@@ -1478,7 +1478,7 @@ function budgetIncomeCard(ov) {
   const scale = Math.max(basis, budgeted, 1);
   const free = basis - budgeted;
   const seg = (v, color, label) => (v > 0 ? `<span style="width:${(v / scale) * 100}%;background:${color}" title="${esc(label)} ${fmt(v)}"></span>` : '');
-  return `<section class="card bud-income">
+  return `<section class="card bud-income tint-pos">
     <div class="bi-figs">
       <div><div class="small sec">Earned in ${esc(monthName(ov.month, { month: 'long' }))}</div><div class="bi-fig num pos">${fmt(earned)}</div>
         ${ov.isCurrent && ov.avgIncome ? `<div class="meta">Usually ${fmt(ov.avgIncome)} a month</div>` : ''}</div>
@@ -1580,9 +1580,9 @@ async function renderAccounts() {
 
   $app.innerHTML = `${pageHead('Accounts', { right: `<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
     <div class="stats fade-in">
-      <div class="card stat"><div class="small sec">Net worth</div><div class="figure" data-count="${netWorth.total}">${fmt(netWorth.total)}</div></div>
-      <div class="card stat"><div class="small sec">Assets</div><div class="figure" data-count="${netWorth.assets}">${fmt(netWorth.assets)}</div></div>
-      <div class="card stat"><div class="small sec">Owed</div><div class="figure" data-count="${netWorth.liabilities}">${fmt(netWorth.liabilities)}</div></div>
+      <div class="card stat tint-teal"><div class="small sec">Net worth</div><div class="figure" data-count="${netWorth.total}">${fmt(netWorth.total)}</div></div>
+      <div class="card stat tint-pos"><div class="small sec">Assets</div><div class="figure" data-count="${netWorth.assets}">${fmt(netWorth.assets)}</div></div>
+      <div class="card stat" style="--tint:var(--neg)"><div class="small sec">Owed</div><div class="figure" data-count="${netWorth.liabilities}">${fmt(netWorth.liabilities)}</div></div>
     </div>
     <div class="cards">${visible.map((a) => paymentCard(a, instOf[a.item_id])).join('')}</div>
 

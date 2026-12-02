@@ -33,7 +33,7 @@
     --line: rgba(236, 235, 231, 0.08); --line-2: rgba(236, 235, 231, 0.14);
     --accent: #7c9cff; --accent-ink: #0b1020; --accent-text: #9db4ff; --accent-wash: rgba(124, 156, 255, 0.14);
     --pos: #4cc38a; --neg: #e5484d; --warn: #e0b24f;
-    --shadow: none; --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.4);
+    --shadow: 0 0 0 0 transparent; --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.4);
     color-scheme: dark;
   }
 }
@@ -43,7 +43,7 @@
   --line: rgba(236, 235, 231, 0.08); --line-2: rgba(236, 235, 231, 0.14);
   --accent: #7c9cff; --accent-ink: #0b1020; --accent-text: #9db4ff; --accent-wash: rgba(124, 156, 255, 0.14);
   --pos: #4cc38a; --neg: #e5484d; --warn: #e0b24f;
-  --shadow: none; --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.4);
+  --shadow: 0 0 0 0 transparent; --shadow-float: 0 8px 24px rgba(0, 0, 0, 0.4);
   color-scheme: dark;
 }
 
@@ -161,7 +161,27 @@ aside#side { display: none; }
 }
 .stack { display: grid; gap: 16px; align-content: start; grid-template-columns: minmax(0, 1fr); min-width: 0; }
 
-.card { background: var(--card); border-radius: 16px; box-shadow: var(--shadow), inset 0 0 0 1px var(--line); }
+/* Cards: each can carry its own tint (--tint), shown as a faint wash from the top and a colored hairline.
+   On hover the hairline strengthens in that color. */
+.card {
+  --tint: var(--ink-3);
+  position: relative; border-radius: 16px;
+  background:
+    linear-gradient(180deg, color-mix(in srgb, var(--tint) 7%, transparent), transparent 120px),
+    var(--card);
+  box-shadow: var(--shadow), inset 0 0 0 1px color-mix(in srgb, var(--tint) 16%, var(--line));
+  transition: box-shadow 220ms var(--ease), background-color 220ms var(--ease);
+}
+.card:hover { box-shadow: var(--shadow), inset 0 0 0 1px color-mix(in srgb, var(--tint) 55%, transparent); }
+.card.empty:hover, .card.neg:hover { box-shadow: var(--shadow), inset 0 0 0 1px color-mix(in srgb, var(--tint) 16%, var(--line)); }
+/* Tints by what a card is about */
+.tint-accent { --tint: var(--accent); }
+.tint-pos { --tint: var(--pos); }
+.tint-gold { --tint: #c9a24a; }
+.tint-teal { --tint: #3a9c9c; }
+.tint-pink { --tint: #c0628f; }
+.tint-violet { --tint: #8c74c9; }
+.tint-orange { --tint: #d38a3a; }
 .card-pad { padding: 20px; }
 .card-head { display: flex; align-items: baseline; justify-content: space-between; gap: 12px; padding: 16px 20px 8px; }
 .card-head h2 { font-size: 15px; line-height: 22px; font-weight: 500; margin: 0; }
