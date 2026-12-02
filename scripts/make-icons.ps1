@@ -22,13 +22,14 @@ function Write-Icon([int]$size, [string]$name, [bool]$rounded) {
   $g.Clear([System.Drawing.Color]::Transparent)
   $blue = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 0x2f, 0x5b, 0xd3))
   # iOS rounds the corners itself, so the apple-touch icon is a full square
-  if ($rounded) { $g.FillPath($blue, (New-RoundRect 0 0 $size $size (112 * $s))) } else { $g.FillRectangle($blue, 0, 0, $size, $size) }
+  if ($rounded) { $g.FillPath($blue, (New-RoundRect 0 0 $size $size (116 * $s))) } else { $g.FillRectangle($blue, 0, 0, $size, $size) }
+  # the ring: radius 128 around the center, 290 degrees, open at the top right
+  $pen = New-Object System.Drawing.Pen ([System.Drawing.Color]::White), (52 * $s)
+  $pen.StartCap = 'Round'; $pen.EndCap = 'Round'
+  $g.DrawArc($pen, (128 * $s), (128 * $s), (256 * $s), (256 * $s), -10, 290)
+  # the coral dot in the gap
   $coral = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb(255, 0xff, 0x8f, 0x7a))
-  $g.FillPath($coral, (New-RoundRect (126 * $s) (96 * $s) (20 * $s) (320 * $s) (10 * $s)))
-  foreach ($line in @(@(168, 196, 255), @(242, 196, 209), @(316, 116, 163))) {
-    $white = New-Object System.Drawing.SolidBrush ([System.Drawing.Color]::FromArgb($line[2], 255, 255, 255))
-    $g.FillPath($white, (New-RoundRect (190 * $s) ($line[0] * $s) ($line[1] * $s) (28 * $s) (14 * $s)))
-  }
+  $g.FillEllipse($coral, (324.51 * $s), (143.49 * $s), (44 * $s), (44 * $s))
   $bmp.Save((Join-Path $out $name), [System.Drawing.Imaging.ImageFormat]::Png)
   $g.Dispose(); $bmp.Dispose()
 }
