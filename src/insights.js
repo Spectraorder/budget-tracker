@@ -83,7 +83,7 @@ export async function overview(env, month) {
   const averages = await categoryAverages(env, month);
   const { groups, buckets, totalBudget } = budgetModel(byCat, limits, averages);
   return {
-    month, today, isCurrent, dayNum, daysInMonth: daysInMonth(month), budgetSince: since,
+    month, today, isCurrent, dayNum, daysInMonth: daysInMonth(month), budgetSince: since, plannedIncome: limits.income || null,
     spent, totalBudget, groups, buckets, income: round(incomeSources.reduce((s, r) => s + r.amount, 0)),
     prevSpentToDate: round(prevToDate.reduce((s, c) => s + c.spent, 0)),
     categories, cumulative: isCurrent ? cumulative.slice(0, dayNum) : cumulative, prevCumulative,

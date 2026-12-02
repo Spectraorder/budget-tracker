@@ -1,4 +1,4 @@
-import { ensureSchema, all, first, getSettings, DEFAULT_SETTINGS, nowIso, batchChunks, localDate, monthOf, budgetsFor, LOGO_SQL, PREFS_JOIN } from './db.js';
+import { ensureSchema, all, first, getSettings, DEFAULT_SETTINGS, nowIso, batchChunks, localDate, monthOf, budgetsFor, INCOME_KEY, LOGO_SQL, PREFS_JOIN } from './db.js';
 import { plaid } from './plaid.js';
 import { syncAll, syncItem, getItem } from './sync.js';
 import { overview, recurring, categoryAverages, netWorth, monthlyTotals, investments, investmentHistory } from './insights.js';
@@ -149,7 +149,7 @@ route('PUT', '/api/budgets', async (env, req) => {
   const month = /^\d{4}-\d{2}$/.test(body.month || '') ? body.month : null;
   const stmts = [];
   for (const [category, limit] of Object.entries(body)) {
-    if (!BUDGET_KEYS.includes(category)) continue;
+    if (!BUDGET_KEYS.includes(category) && category !== INCOME_KEY) continue;
     const n = Math.max(0, Number(limit) || 0);
     if (month) {
       stmts.push(env.DB.prepare('INSERT OR REPLACE INTO budget_months (month, category, monthly_limit) VALUES (?, ?, ?)').bind(month, category, n));

@@ -47,6 +47,9 @@ export const PREFS_JOIN = `LEFT JOIN merchant_prefs p ON p.merchant = t.merchant
 
 // Monthly budgets a new install starts with
 export const DEFAULT_BUDGETS = { 'bucket:Bills': 1500, 'bucket:Living': 1000 };
+// Expected monthly income, stored alongside the budgets (it carries forward per month the same way)
+export const INCOME_KEY = 'income';
+export const DEFAULT_INCOME = 3000;
 
 /**
  * The budgets in effect for a month: the latest month-specific value at or before it,
@@ -77,6 +80,11 @@ export async function ensureSchema(db) {
   if (seeded.meta.changes) {
     await db.batch(Object.entries(DEFAULT_BUDGETS).map(([k, v]) =>
       db.prepare('INSERT OR IGNORE INTO budgets (category, monthly_limit) VALUES (?, ?)').bind(k, v)));
+  }
+  // Starting expected income, set once (added after budgets shipped, so it has its own flag)
+  const incomeSeeded = await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('incomeSeeded', '1')").run();
+  if (incomeSeeded.meta.changes) {
+    await db.prepare('INSERT OR IGNORE INTO budgets (category, monthly_limit) VALUES (?, ?)').bind(INCOME_KEY, DEFAULT_INCOME).run();
   }
   ready = true;
 }

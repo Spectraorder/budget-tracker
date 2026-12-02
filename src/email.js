@@ -51,7 +51,7 @@ export async function checkAlerts(env, added) {
   if (s.budgetAlerts === '1') {
     const month = monthOf(localDate(env));
     // the budgets in effect this month (a month can have its own)
-    const budgets = Object.entries((await budgetsFor(db, month)).limits).map(([category, monthly_limit]) => ({ category, monthly_limit }));
+    const budgets = Object.entries((await budgetsFor(db, month)).limits).filter(([k]) => k.startsWith('bucket:')).map(([category, monthly_limit]) => ({ category, monthly_limit }));
     const byCat = await spendByCategory(db, `${month}-01`, `${month}-31`);
     // spent per budget key: 'bucket:Bills', 'bucket:Living'
     const spent = {};

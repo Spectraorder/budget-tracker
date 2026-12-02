@@ -91,7 +91,7 @@ const CAT_ICONS = {
   'Gifts & Charity': '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>',
   Loans: '<path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M12 2 20 7H4z"/>',
   Fees: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
-  Income: '<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
+  Income: '<circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/>', // a paycheck: dollar in a circle
   Transfer: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
   Other: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
 };
@@ -266,15 +266,19 @@ function incomeCard(ov) {
     ? (ov.isCurrent ? `${fmt(ov.prevIncome)} in all of ${prevName}` : `<b class="${diff >= 0 ? 'pos' : 'neg'}">${fmt(Math.abs(diff))} ${diff >= 0 ? 'more' : 'less'}</b> than ${prevName}`)
     : ov.avgIncome ? `Usually ${fmt(ov.avgIncome)} a month` : '';
   const deposits = `#/activity?cat=Income&month=${ov.month}`;
-  // This month: what to expect, from the last 3 months (or last month when that's all there is)
-  const expected = ov.isCurrent ? (ov.avgIncome || ov.prevIncome) : 0;
+  // This month: what to expect. Your own amount (set on the Budgets page), else the last 3 months.
+  const expected = ov.isCurrent ? (ov.plannedIncome || ov.avgIncome || ov.prevIncome) : 0;
+  const basis = ov.plannedIncome ? 'your expected income · <a href="#/budgets">change</a>' : `based on ${ov.avgIncome ? 'the last 3 months' : prevName}`;
   const expectBlock = expected ? `
       <div class="expect">
-        <div class="expect-top small"><span class="sec">Expected this month</span><b class="num">about ${fmt(expected)}</b></div>
-        <div class="expect-bar" role="img" aria-label="${fmt(ov.income)} of about ${fmt(expected)} expected">
-          <span style="width:${Math.min(1, ov.income / expected) * 100}%"></span></div>
-        <div class="meta">${ov.income >= expected ? 'All of the usual income is in' : `${fmt(Math.max(0, expected - ov.income))} still to come`} · based on ${ov.avgIncome ? 'the last 3 months' : prevName}</div>
+        <div class="expect-top small"><span class="sec">Expected this month</span><b class="num">${ov.plannedIncome ? '' : 'about '}${fmt(expected)}</b></div>
+        <div class="meta">${ov.income >= expected ? 'All of the expected income is in' : `${fmt(Math.max(0, expected - ov.income))} still to come`} · ${basis}</div>
       </div>` : '';
+  // Spending is compared with what you'd have earned by today at that rate (expected ÷ days × day),
+  // since paychecks land on a few days but spending is spread out
+  const byToday = expected ? (expected / ov.daysInMonth) * ov.dayNum : 0;
+  const paceNet = byToday - ov.spent;
+  const flowScale = Math.max(byToday, ov.spent, ov.income, 1);
   const pending = (ov.expectedIncome || []).map((r) => `
       <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}" class="expected-row">${tile(r)}
         <span class="grow ellipsis">${esc(nice(r.merchant))}<span class="meta" style="display:block">Expected around ${esc(shortDay(r.expectedDate))} · ${r.n > 1 ? `${r.n} deposits` : 'like'} last month</span></span>
@@ -285,11 +289,25 @@ function incomeCard(ov) {
       <div class="inc-fig num ${ov.income ? 'pos' : 'muted'}" data-count="${ov.income}">${fmt(ov.income)}</div>
       ${compare ? `<div class="small sec">${compare}</div>` : ''}
       ${expectBlock}
+      ${expected ? `
+      <div class="flow" role="img" aria-label="Earned ${fmt(ov.income)}, expected by today ${fmt(byToday)}, spent ${fmt(ov.spent)}">
+        <div class="flow-row"><span class="flow-label">Income</span>
+          <span class="flow-track stack">
+            <span style="width:${(Math.min(ov.income, flowScale) / flowScale) * 100}%;background:var(--pos)" title="Earned ${fmt(ov.income)}"></span>
+            ${byToday > ov.income ? `<span class="striped" style="width:${((byToday - ov.income) / flowScale) * 100}%" title="Expected by today ${fmt(byToday)}"></span>` : ''}
+          </span>
+          <span class="flow-num">${fmt(ov.income)} <span class="muted">/ ${fmt(byToday)}</span></span></div>
+        <div class="flow-row"><span class="flow-label">Spent</span><span class="flow-track"><span style="width:${(ov.spent / flowScale) * 100}%;background:var(--accent)"></span></span><span class="flow-num">${fmt(ov.spent)}</span></div>
+      </div>
+      <div class="flow-key small muted"><span><i style="background:var(--pos)"></i>Earned</span><span><i class="striped"></i>Expected by today</span><span><i style="background:var(--accent)"></i>Spent</span></div>
+      <div class="flow-net ${paceNet >= 0 ? 'pos' : 'neg'}">${paceNet >= 0 ? `${fmt(paceNet)} under` : `${fmt(-paceNet)} over`} what you'd earn by today</div>
+      <div class="meta">${fmt(expected)} ÷ ${ov.daysInMonth} days = ${fmt(expected / ov.daysInMonth)} a day · day ${ov.dayNum}</div>`
+      : `
       <div class="flow" role="img" aria-label="Earned ${fmt(ov.income)}, spent ${fmt(ov.spent)}">
         <div class="flow-row"><span class="flow-label">Earned</span><span class="flow-track"><span style="width:${(ov.income / scale) * 100}%;background:var(--pos)"></span></span><span class="flow-num">${fmt(ov.income)}</span></div>
         <div class="flow-row"><span class="flow-label">Spent</span><span class="flow-track"><span style="width:${(ov.spent / scale) * 100}%;background:var(--accent)"></span></span><span class="flow-num">${fmt(ov.spent)}</span></div>
       </div>
-      <div class="flow-net ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? `${fmt(net)} left over` : `${fmt(-net)} more spent than earned`}${ov.isCurrent ? ' so far' : ''}</div>
+      <div class="flow-net ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? `${fmt(net)} left over` : `${fmt(-net)} more spent than earned`}${ov.isCurrent ? ' so far' : ''}</div>`}
     </div>
     ${ov.incomeSources.length || pending ? `<div class="rows">${ov.incomeSources.map((r) => `
       <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}">${tile(r)}
@@ -1514,6 +1532,13 @@ async function renderBudgets() {
     if (s) return `Carried over from ${esc(monthName(s))}. Saving sets it from ${esc(monthShort)} on`;
     return `Your starting budget. Saving sets it from ${esc(monthShort)} on`;
   };
+  // the same for expected income, which isn't a budget
+  const incomeNote = () => {
+    const s = ov.budgetSince?.income;
+    if (s === ov.month) return `Set for ${esc(monthShort)}, and used for later months too`;
+    if (s) return `Carried over from ${esc(monthName(s))}`;
+    return ov.plannedIncome ? 'Your starting amount' : 'Not set: using your usual income';
+  };
 
   const statusOf = (s, lim) => (!lim ? 'none' : s >= lim ? 'over' : 'ok');
   const words = (s, lim) => {
@@ -1587,7 +1612,7 @@ async function renderBudgets() {
 
   $app.innerHTML = `${monthBar(ov, 'Budgets')}
     <div class="buckets">${ov.buckets.map(bucketCard).join('')}</div>
-    ${budgetIncomeCard(ov)}
+    ${budgetIncomeCard(ov, incomeNote())}
     <p class="auto-note">${icon('budgets')}<span>${anyLimit
       ? 'Category limits are set for you: each one gets a share of its budget in proportion to what you usually spend there.'
       : 'Set your Living and Bills budgets above. Every category below then gets its own limit automatically, based on what you usually spend.'}</span></p>
@@ -1606,6 +1631,9 @@ async function renderBudgets() {
   $app.querySelectorAll('[data-use-avg]').forEach((b) => (b.onclick = () => {
     $app.querySelector(`input[data-b="bucket:${CSS.escape(b.dataset.useAvg)}"]`).value = b.dataset.avg; markDirty();
   }));
+  $app.querySelector('[data-use-income]')?.addEventListener('click', (e) => {
+    $app.querySelector('input[data-b="income"]').value = e.currentTarget.dataset.useIncome; markDirty();
+  });
   document.getElementById('discard').onclick = () => route();
   document.getElementById('save').onclick = async () => {
     // saved for this month; later months follow unless they have their own
@@ -1621,13 +1649,13 @@ async function renderBudgets() {
 }
 
 /** Budgets page: what came in this month against what's budgeted, and what's left unplanned. */
-function budgetIncomeCard(ov) {
+function budgetIncomeCard(ov, note = '') {
   const living = ov.buckets.find((b) => b.key === 'Living')?.limit || 0;
   const bills = ov.buckets.find((b) => b.key === 'Bills')?.limit || 0;
   const budgeted = living + bills;
-  // a month still in progress may not have every paycheck yet, so compare with the usual too
+  // planned against your expected income when it's set; otherwise what came in (or the usual)
   const earned = ov.income;
-  const basis = Math.max(earned, ov.isCurrent ? ov.avgIncome : 0);
+  const basis = ov.plannedIncome || Math.max(earned, ov.isCurrent ? ov.avgIncome : 0);
   const scale = Math.max(basis, budgeted, 1);
   const free = basis - budgeted;
   const seg = (v, color, label) => (v > 0 ? `<span style="width:${(v / scale) * 100}%;background:${color}" title="${esc(label)} ${fmt(v)}"></span>` : '');
@@ -1638,7 +1666,12 @@ function budgetIncomeCard(ov) {
       <div><div class="small sec">Budgeted</div><div class="bi-fig num">${fmt(budgeted)}</div>
         <div class="meta">Living ${fmt(living)} · Bills ${fmt(bills)}</div></div>
       <div><div class="small sec">${free >= 0 ? 'Left to save' : 'Budgets exceed income by'}</div><div class="bi-fig num ${free >= 0 ? '' : 'neg'}">${fmt(Math.abs(free))}</div>
-        <div class="meta">${basis ? `${Math.round((budgeted / basis) * 100)}% of ${earned >= basis ? 'income' : 'usual income'} is budgeted` : 'No income recorded'}</div></div>
+        <div class="meta">${basis ? `${Math.round((budgeted / basis) * 100)}% of ${ov.plannedIncome ? 'expected income' : earned >= basis ? 'income' : 'usual income'} is budgeted` : 'No income recorded'}</div></div>
+    </div>
+    <div class="bi-expect">
+      <label class="limit-field"><span class="limit-label">Expected income for ${esc(monthName(ov.month, { month: 'long' }))}</span>
+        <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="income" inputmode="decimal" placeholder="${Math.round(ov.avgIncome) || 0}" value="${ov.plannedIncome || ''}" aria-label="Expected income for ${esc(monthName(ov.month))} in dollars"></span></label>
+      <div class="meta">${note}${ov.avgIncome ? ` · usually ${fmt(ov.avgIncome)} · <button type="button" class="link-btn" data-use-income="${Math.round(ov.avgIncome * 100) / 100}">use this</button>` : ''}</div>
     </div>
     <div class="bi-bar" role="img" aria-label="Living ${fmt(living)} and Bills ${fmt(bills)} out of ${fmt(basis)} income">
       ${seg(living, '#7c9cff', 'Living')}${seg(bills, '#c9a24a', 'Bills')}${seg(free, 'color-mix(in srgb, var(--pos) 55%, transparent)', 'Left to save')}
