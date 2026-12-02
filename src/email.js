@@ -1,5 +1,5 @@
 import { all, first, getSettings, localDate, monthOf, nowIso } from './db.js';
-import { overview, spendByCategory, recurring } from './insights.js';
+import { overview, spendByCategory, recurring, groupSpend } from './insights.js';
 
 const money = (n) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -51,16 +51,21 @@ export async function checkAlerts(env, added) {
   if (s.budgetAlerts === '1') {
     const month = monthOf(localDate(env));
     const budgets = await all(db, 'SELECT category, monthly_limit FROM budgets WHERE monthly_limit > 0');
-    const spent = Object.fromEntries((await spendByCategory(db, `${month}-01`, `${month}-31`)).map((r) => [r.category, r.spent]));
+    const byCat = await spendByCategory(db, `${month}-01`, `${month}-31`);
+    // spent per budget key: 'total' and 'group:<name>'
+    const spent = { total: byCat.reduce((s, r) => s + r.spent, 0) };
+    for (const g of groupSpend(byCat)) spent[`group:${g.key}`] = g.spent;
+    const label = (k) => (k === 'total' ? 'Overall' : k.replace(/^group:/, ''));
     const lines = [];
     for (const b of budgets) {
-      const pct = (spent[b.category] || 0) / b.monthly_limit;
+      const used = spent[b.category] || 0;
+      const pct = used / b.monthly_limit;
       for (const th of [1, 0.8]) {
         if (pct < th) continue;
         const key = `budget:${b.category}:${month}:${th}`;
         if (!(await alreadySent(db, key))) {
-          lines.push(row(`${esc(b.category)} ${th === 1 ? '<b>over budget</b>' : 'at 80%'}`,
-            `${money(spent[b.category])} of ${money(b.monthly_limit)}`, th === 1 ? '#b3261e' : '#9a6700'));
+          lines.push(row(`${esc(label(b.category))} ${th === 1 ? '<b>over budget</b>' : 'at 80%'}`,
+            `${money(used)} of ${money(b.monthly_limit)}`, th === 1 ? '#b3261e' : '#9a6700'));
           marks.push(markSent(db, key));
           if (th === 1) marks.push(markSent(db, `budget:${b.category}:${month}:0.8`));
         }
@@ -113,9 +118,9 @@ export async function sendSummary(env, kind) {
   let html = `<p style="font-size:15px">You spent <b>${money(periodTotal)}</b> ${kind === 'weekly' ? `in the last 7 days (${start} to ${end})` : `yesterday (${end})`}.</p>`;
   if (txs.length) html += `<h3 style="font-size:15px">Biggest charges</h3>${table(txs.map((t) => row(`${esc(t.merchant)} <span style="color:#8a8a80;font-size:12px">${esc(t.date)}</span>`, money(t.amount))))}`;
 
-  const budgetRows = ov.categories.filter((c) => c.limit).map((c) => {
-    const pct = c.spent / c.limit;
-    return row(esc(c.category), `${money(c.spent)} / ${money(c.limit)}`, pct >= 1 ? '#b3261e' : pct >= 0.8 ? '#9a6700' : '#1f6f4a');
+  const budgetRows = ov.groups.filter((g) => g.limit).map((g) => {
+    const pct = g.spent / g.limit;
+    return row(esc(g.key), `${money(g.spent)} / ${money(g.limit)}`, pct >= 1 ? '#b3261e' : pct >= 0.8 ? '#9a6700' : '#2f5bd3');
   });
   html += `<h3 style="font-size:15px">This month so far: ${money(ov.spent)}${ov.totalBudget ? ` of ${money(ov.totalBudget)}` : ''}</h3>`;
   if (budgetRows.length) html += table(budgetRows);

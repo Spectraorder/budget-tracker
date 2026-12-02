@@ -3,7 +3,7 @@ import { plaid } from './plaid.js';
 import { syncAll, syncItem, getItem } from './sync.js';
 import { overview, recurring, categoryAverages, netWorth } from './insights.js';
 import { checkAlerts, sendSummary, sendEmail, isMondayLocal } from './email.js';
-import { CATEGORIES, NON_SPEND } from './categories.js';
+import { CATEGORIES, NON_SPEND, GROUPS, BUDGET_KEYS } from './categories.js';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -72,17 +72,22 @@ route('PUT', '/api/merchant-logo', async (env, req) => {
 });
 
 // ---------- Budgets ----------
-route('GET', '/api/budgets', async (env) => ({
-  categories: CATEGORIES.filter((c) => !NON_SPEND.includes(c)),
-  budgets: Object.fromEntries((await all(env.DB, 'SELECT category, monthly_limit FROM budgets')).map((b) => [b.category, b.monthly_limit])),
-  averages: await categoryAverages(env),
-}));
+route('GET', '/api/budgets', async (env) => {
+  const averages = await categoryAverages(env);
+  return {
+    categories: CATEGORIES.filter((c) => !NON_SPEND.includes(c)),
+    groups: GROUPS.map((g) => ({ ...g, average: Math.round(g.cats.reduce((s, c) => s + (averages[c] || 0), 0) * 100) / 100 })),
+    // keys: 'total' and 'group:<name>'
+    budgets: Object.fromEntries((await all(env.DB, 'SELECT category, monthly_limit FROM budgets')).map((b) => [b.category, b.monthly_limit])),
+    averages,
+  };
+});
 
 route('PUT', '/api/budgets', async (env, req) => {
   const body = await req.json();
   const stmts = [];
   for (const [category, limit] of Object.entries(body)) {
-    if (!CATEGORIES.includes(category)) continue;
+    if (!BUDGET_KEYS.includes(category)) continue;
     const n = Number(limit);
     stmts.push(n > 0
       ? env.DB.prepare('INSERT OR REPLACE INTO budgets (category, monthly_limit) VALUES (?, ?)').bind(category, n)

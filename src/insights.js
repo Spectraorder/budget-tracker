@@ -1,5 +1,5 @@
 import { all, localDate, monthOf, addMonths, daysInMonth, LOGO_SQL, PREFS_JOIN } from './db.js';
-import { NON_SPEND } from './categories.js';
+import { NON_SPEND, GROUPS } from './categories.js';
 
 // Spending = card/bank transactions on visible accounts, excluding income and transfers.
 const SPEND_WHERE = `a.hidden=0 AND a.type IN ('credit','depository') AND t.category NOT IN (${NON_SPEND.map(() => '?').join(',')})`;
@@ -64,19 +64,29 @@ export async function overview(env, month) {
   ]);
 
   const limits = Object.fromEntries(budgets.map((b) => [b.category, b.monthly_limit]));
-  const categories = byCat.map((c) => ({ ...c, limit: limits[c.category] || null }));
-  for (const b of budgets) if (!categories.find((c) => c.category === b.category)) categories.push({ category: b.category, spent: 0, n: 0, limit: b.monthly_limit });
-
+  const categories = byCat.map((c) => ({ ...c }));
   const spent = round(byCat.reduce((s, c) => s + c.spent, 0));
-  const totalBudget = round(budgets.reduce((s, b) => s + b.monthly_limit, 0));
+  const groups = groupSpend(byCat, limits);
+  const groupLimits = round(groups.reduce((s, g) => s + (g.limit || 0), 0));
+  // The overall budget is what you set, or the sum of your group budgets if you didn't set one
+  const totalBudget = limits.total || groupLimits;
   return {
     month, today, isCurrent, dayNum, daysInMonth: daysInMonth(month),
-    spent, totalBudget, income: income[0]?.income || 0,
+    spent, totalBudget, totalSetExplicitly: Boolean(limits.total), groups, income: income[0]?.income || 0,
     prevSpentToDate: round(prevToDate.reduce((s, c) => s + c.spent, 0)),
     categories, cumulative: isCurrent ? cumulative.slice(0, dayNum) : cumulative, prevCumulative,
     topMerchants: merchants, netWorth: nw, items,
     lastSync: items.map((i) => i.last_sync).filter(Boolean).sort().pop() || null,
   };
+}
+
+/** Spending per budget group, with each member category's share. limits: { 'group:Food': 500, total: 2000 } */
+export function groupSpend(byCat, limits = {}) {
+  const spentBy = Object.fromEntries(byCat.map((c) => [c.category, c.spent]));
+  return GROUPS.map((g) => {
+    const cats = g.cats.map((c) => ({ category: c, spent: round(spentBy[c] || 0) })).filter((c) => c.spent !== 0).sort((a, b) => b.spent - a.spent);
+    return { key: g.key, color: g.color, members: g.cats, cats, spent: round(cats.reduce((s, c) => s + c.spent, 0)), limit: limits[`group:${g.key}`] || null };
+  });
 }
 
 // Average monthly spend per category over the last 3 full months, to help set budgets.

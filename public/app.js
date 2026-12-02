@@ -46,6 +46,9 @@ const ICONS = {
   sync: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
   alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
   plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+  filter: '<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>',
+  chevron: '<path d="m6 9 6 6 6-6"/>',
+  check: '<path d="M20 6 9 17l-5-5"/>',
 };
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -130,7 +133,7 @@ function renderNav(active) {
     .map(([k, label, href]) => `<a href="${href}" class="${k === active ? 'on' : ''}" ${k === active ? 'aria-current="page"' : ''}>${icon(k)}${label}</a>`).join('');
   tabs.innerHTML = NAV.map(([k, label, href]) => `<a href="${href}" class="${k === active || (active === 'settings' && k === 'accounts') ? 'on' : ''}">${icon(k)}<span>${label}</span></a>`).join('');
   const sync = document.getElementById('side-sync');
-  sync.innerHTML = `${icon('sync')}<span>Synced ${esc(ago(state.lastSync))}</span>`;
+  sync.innerHTML = `${icon('sync')}<span>${state.lastSync ? `Synced ${esc(ago(state.lastSync))}` : "Sync now"}</span>`;
   sync.onclick = syncNow;
 }
 
@@ -300,22 +303,67 @@ function countUp(root = $app) {
   });
 }
 
-function budgetRow(c, ov) {
-  const pct = c.limit ? c.spent / c.limit : 0;
+/** A budget group row on the Overview: { key, color, spent, limit, cats } */
+function budgetRow(g, ov) {
+  const pct = g.limit ? g.spent / g.limit : 0;
   const pace = ov.isCurrent ? ov.dayNum / ov.daysInMonth : 1;
   const cls = pct >= 1 ? 'over' : pct > pace + 0.05 ? 'ahead' : 'ok';
-  const href = `#/activity?cat=${encodeURIComponent(c.category)}&month=${ov.month}`;
-  if (!c.limit) {
-    return `<a href="${href}"><span class="dot" style="background:${catColor(c.category)}"></span><span class="grow">${esc(c.category)}</span><span class="amount">${fmt(c.spent)}</span></a>`;
+  const gdot = `<span class="dot" style="background:${g.color}"></span>`;
+  if (!g.limit) {
+    return `<a href="#/budgets">${gdot}<span class="grow">${esc(g.key)}<span class="meta" style="display:block">${esc(g.cats.map((c) => c.category).join(', '))}</span></span><span class="amount">${fmt(g.spent)}</span></a>`;
   }
-  const status = pct >= 1 ? `<span class="neg">${fmt(c.spent - c.limit)} over</span>`
-    : cls === 'ahead' ? `<span style="color:var(--warn)">${fmt(c.limit - c.spent)} left · ahead of pace</span>`
-      : `${fmt(c.limit - c.spent)} left`;
-  return `<a href="${href}" class="budget-row">
-    <div class="top"><span class="name">${dot(c.category)}${esc(c.category)}</span>
-      <span class="amount">${fmt(c.spent)} <span class="muted">/ ${fmt(c.limit)}</span></span></div>
-    <div class="bar ${cls}"><span class="fill" style="width:${Math.min(pct, 1) * 100}%"></span>${ov.isCurrent ? `<span class="pace" style="left:${pace * 100}%" title="Where you'd be at an even pace"></span>` : ''}</div>
+  const status = pct >= 1 ? `<span class="neg">${fmt(g.spent - g.limit)} over</span>`
+    : cls === 'ahead' ? `<span style="color:var(--warn)">${fmt(g.limit - g.spent)} left · ahead of pace</span>`
+      : `${fmt(g.limit - g.spent)} left`;
+  return `<a href="#/budgets" class="budget-row">
+    <div class="top"><span class="name">${gdot}${esc(g.key)}</span>
+      <span class="amount">${fmt(g.spent)} <span class="muted">/ ${fmt(g.limit)}</span></span></div>
+    ${splitBar(g, ov)}
     <div class="under meta"><span>${status}</span><span>${Math.round(pct * 100)}%</span></div></a>`;
+}
+
+/** Bar split into each category's share, against the group's limit, with the pace mark */
+function splitBar(g, ov, thick = false) {
+  const pace = ov.isCurrent ? ov.dayNum / ov.daysInMonth : 1;
+  const denom = Math.max(g.limit || 0, g.spent, 1);
+  const over = g.limit && g.spent > g.limit;
+  let left = 0;
+  const segs = g.cats.filter((c) => c.spent > 0).map((c) => {
+    const w = (c.spent / denom) * 100;
+    const s = `<span class="seg" style="left:${left}%;width:${w}%;background:${catColor(c.category)}" title="${esc(c.category)} ${fmt(c.spent)}"></span>`;
+    left += w;
+    return s;
+  }).join('');
+  const limitMark = over ? `<span class="limit-mark" style="left:${(g.limit / denom) * 100}%"></span>` : '';
+  return `<div class="split ${thick ? 'thick' : ''} ${over ? 'is-over' : ''}" role="img" aria-label="${esc(g.key)}: ${fmt(g.spent)} of ${fmt(g.limit || 0)}">
+    ${segs}${limitMark}${g.limit && ov.isCurrent ? `<span class="pace" style="left:${(pace * g.limit / denom) * 100}%"></span>` : ''}</div>`;
+}
+
+/** Donut ring. segments: [{ value, color }]; limit sets a full circle; pace draws the even-pace tick. */
+function ring({ size = 168, stroke = 14, limit = 0, segments = [], pace = null, track = 'var(--raised)' }) {
+  const c = size / 2;
+  const r = (size - stroke) / 2;
+  const C = 2 * Math.PI * r;
+  const total = segments.reduce((s, x) => s + Math.max(x.value, 0), 0);
+  const denom = Math.max(limit, total, 1);
+  const gap = segments.filter((s) => s.value > 0).length > 1 ? 2.5 : 0;
+  let off = 0;
+  const arcs = segments.filter((s) => s.value > 0).map((s) => {
+    const len = (s.value / denom) * C;
+    const arc = `<circle class="ring-seg" style="--C:${C.toFixed(1)}" r="${r}" cx="${c}" cy="${c}" fill="none" stroke="${s.color}" stroke-width="${stroke}"
+      stroke-dasharray="${Math.max(len - gap, 0.5).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
+    off += len;
+    return arc;
+  }).join('');
+  let tick = '';
+  if (pace != null && limit) {
+    const a = (pace * limit / denom) * 2 * Math.PI;
+    const r1 = r - stroke / 2 - 3;
+    const r2 = r + stroke / 2 + 3;
+    tick = `<line class="ring-pace" x1="${c + Math.cos(a) * r1}" y1="${c + Math.sin(a) * r1}" x2="${c + Math.cos(a) * r2}" y2="${c + Math.sin(a) * r2}"/>`;
+  }
+  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
+    <g transform="rotate(-90 ${c} ${c})"><circle r="${r}" cx="${c}" cy="${c}" fill="none" stroke="${track}" stroke-width="${stroke}"/>${arcs}${tick}</g></svg>`;
 }
 
 function txRow(t) {
@@ -338,8 +386,8 @@ async function renderOverview() {
   const diff = ov.spent - ov.prevSpentToDate;
   const prevName = monthName(shiftMonth(ov.month, -1), { month: 'long' });
   const broken = ov.items.filter((i) => i.status !== 'ok');
-  const budgeted = ov.categories.filter((c) => c.limit);
-  const other = ov.categories.filter((c) => !c.limit && c.spent > 0);
+  const budgeted = ov.groups.filter((g) => g.limit);
+  const other = ov.groups.filter((g) => !g.limit && g.spent > 0);
   const today = todayStr();
   const in30 = new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-CA');
   const soon = rec.items.filter((r) => r.nextDate >= today && r.nextDate <= in30).sort((a, b) => (a.nextDate < b.nextDate ? -1 : 1)).slice(0, 5);
@@ -367,8 +415,8 @@ async function renderOverview() {
         <section class="card">
           <div class="card-head"><h2>Budgets</h2><a href="#/budgets">${budgeted.length ? 'Edit' : 'Set up'}</a></div>
           ${budgeted.length ? `<div class="rows">${budgeted.map((c) => budgetRow(c, ov)).join('')}</div>`
-            : `<div class="card-foot small sec">Set a monthly limit per category. The thin mark on each bar shows where an even pace would put you today.</div>`}
-          ${other.length ? `<div class="card-head" style="padding-top:20px"><h2 class="sec">${budgeted.length ? 'Not budgeted' : 'By category'}</h2></div>
+            : `<div class="card-foot small sec">Set an overall budget and limits for Food, Bills &amp; housing and more. The thin mark on each bar shows where an even pace would put you today.</div>`}
+          ${other.length ? `<div class="card-head" style="padding-top:20px"><h2 class="sec">${budgeted.length ? 'Not budgeted' : 'Spending by group'}</h2></div>
             <div class="rows">${other.map((c) => budgetRow(c, ov)).join('')}</div>` : ''}
         </section>
       </div>
@@ -460,7 +508,8 @@ async function renderActivity(params) {
     ${merchant ? pageHead(nice(merchant), { back: ['Activity', '#/activity'] }) : pageHead('Activity', { sub: month && state.cat ? `${esc(state.cat)} in ${esc(monthName(month))}` : '' })}
     ${merchant ? '' : `<div class="filters">
       <label class="search">${icon('search')}<input id="q" type="search" placeholder="Search" value="${esc(state.q)}" aria-label="Search merchants"></label>
-      <select id="cat" aria-label="Category"><option value="">All categories</option>${all.map((c) => `<option ${state.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+      <button type="button" class="filter-btn ${state.cat ? 'is-set' : ''}" id="catbtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Category: ${esc(state.cat || 'All categories')}">
+        ${state.cat ? dot(state.cat) : icon('filter', 'lead')}<span class="ellipsis">${esc(state.cat || 'All categories')}</span>${icon('chevron', 'chev')}</button>
     </div>`}
     <div id="list" class="fade-in"></div><div id="more" style="margin-top:16px"></div>`;
 
@@ -499,11 +548,65 @@ async function renderActivity(params) {
     if (b) editTx(rowsById[b.dataset.id], all, () => load(true));
   };
   if (!merchant) {
-    document.getElementById('cat').onchange = (e) => { state.cat = e.target.value; location.hash = '#/activity'; renderActivity(new URLSearchParams()); };
+    document.getElementById('catbtn').onclick = (e) => openCategoryMenu(e.currentTarget, categories, (value) => {
+      state.cat = value; location.hash = '#/activity'; renderActivity(new URLSearchParams());
+    });
     let timer;
     document.getElementById('q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { state.q = e.target.value.trim(); load(true); }, 250); };
   }
   await load(true);
+}
+
+/** Category filter: a menu under the button on desktop, a bottom sheet on iPhone. */
+function openCategoryMenu(btn, spendCats, onPick) {
+  const option = (value, label, d) => `<button type="button" role="option" data-v="${esc(value)}" aria-selected="${state.cat === value}">
+      ${d}<span class="grow ellipsis">${esc(label)}</span>${state.cat === value ? icon('check', 'tick') : ''}</button>`;
+  const list = `<div class="menu-list" role="listbox" aria-label="Category">
+      ${option('', 'All categories', icon('filter', 'lead'))}
+      <div class="menu-sep" role="separator"></div>
+      ${spendCats.map((c) => option(c, c, dot(c))).join('')}
+      <div class="menu-sep" role="separator"></div>
+      ${option('Income', 'Income', dot('Income'))}${option('Transfer', 'Transfer', dot('Transfer'))}
+    </div>`;
+
+  const wire = (root, close) => {
+    const opts = [...root.querySelectorAll('[role="option"]')];
+    opts.forEach((o) => (o.onclick = () => { close(); onPick(o.dataset.v); }));
+    root.addEventListener('keydown', (e) => {
+      const i = opts.indexOf(document.activeElement);
+      if (e.key === 'ArrowDown') { e.preventDefault(); opts[Math.min(i + 1, opts.length - 1)].focus(); }
+      if (e.key === 'ArrowUp') { e.preventDefault(); opts[Math.max(i - 1, 0)].focus(); }
+      if (e.key === 'Home') { e.preventDefault(); opts[0].focus(); }
+      if (e.key === 'End') { e.preventDefault(); opts[opts.length - 1].focus(); }
+    });
+    (opts.find((o) => o.getAttribute('aria-selected') === 'true') || opts[0]).focus({ preventScroll: true });
+  };
+
+  // iPhone and narrow screens: bottom sheet with large rows
+  if (window.matchMedia('(max-width: 899px)').matches) {
+    const s = openSheet(`<div class="sheet-head"><div class="grow"><div class="title">Filter by category</div></div></div>${list}`);
+    s.querySelector('.menu-list').classList.add('touch');
+    wire(s, () => closeSheet(true));
+    return;
+  }
+
+  // Desktop: popover under the button
+  const existing = document.querySelector('.menu');
+  if (existing) { existing.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
+  const menu = document.createElement('div');
+  menu.className = 'menu';
+  menu.innerHTML = list;
+  btn.parentNode.append(menu);
+  btn.setAttribute('aria-expanded', 'true');
+  const close = () => {
+    menu.remove(); btn.setAttribute('aria-expanded', 'false');
+    document.removeEventListener('pointerdown', outside, true); document.removeEventListener('keydown', onEsc);
+  };
+  const outside = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) close(); };
+  const onEsc = (e) => { if (e.key === 'Escape') { close(); btn.focus(); } };
+  document.addEventListener('pointerdown', outside, true);
+  document.addEventListener('keydown', onEsc);
+  wire(menu, close);
 }
 
 function bindTxRows(container, rows, done) {
@@ -551,60 +654,79 @@ function editTx(t, cats, done) {
 // ================= budgets =================
 async function renderBudgets() {
   renderNav('budgets');
-  const [{ categories, budgets, averages }, ov] = await Promise.all([api('/api/budgets'), api('/api/overview')]);
-  const spent = Object.fromEntries(ov.categories.map((c) => [c.category, c.spent]));
+  const [{ groups: defs, budgets }, ov] = await Promise.all([api('/api/budgets'), api('/api/overview')]);
   const pace = ov.dayNum / ov.daysInMonth;
   const pacePct = Math.round(pace * 100);
-  const byAvg = (a, b) => (averages[b] || 0) - (averages[a] || 0) || (spent[b] || 0) - (spent[a] || 0);
-  const mine = categories.filter((c) => budgets[c] > 0).sort(byAvg);
-  const rest = categories.filter((c) => !(budgets[c] > 0)).sort(byAvg);
+  const byKey = Object.fromEntries(ov.groups.map((g) => [g.key, g]));
+  // Every group, in a fixed order, with this month's spending and its 3-month average
+  const groups = defs.map((d) => ({ ...byKey[d.key], key: d.key, color: d.color, members: d.cats, average: d.average, limit: budgets[`group:${d.key}`] || null }));
+  const total = ov.totalBudget;
+  const spent = ov.spent;
+  const left = total - spent;
+  const statusOf = (s, lim) => (!lim ? 'none' : s >= lim ? 'over' : s / lim > pace + 0.05 ? 'ahead' : 'ok');
+  const words = (s, lim) => {
+    const st = statusOf(s, lim);
+    if (st === 'over') return `<span class="status over">${fmt(s - lim)} over</span>`;
+    if (st === 'ahead') return `<span class="status ahead">${fmt(lim - s)} left · ahead of pace</span>`;
+    if (st === 'ok') return `<span class="status ok">${fmt(lim - s)} left · on track</span>`;
+    return '<span class="status sec">No limit set</span>';
+  };
+  const moneyField = (key, value, placeholder, label) => `<label class="limit-field"><span class="limit-label">${label}</span>
+      <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="${esc(key)}" inputmode="decimal" placeholder="${placeholder}" value="${value || ''}" aria-label="${esc(label)} in dollars"></span></label>`;
 
-  const totalBudget = mine.reduce((s, c) => s + budgets[c], 0);
-  const totalSpent = mine.reduce((s, c) => s + (spent[c] || 0), 0);
-  const left = totalBudget - totalSpent;
-  const totalPct = totalBudget ? totalSpent / totalBudget : 0;
-  const statusOf = (pct) => (pct >= 1 ? 'over' : pct > pace + 0.05 ? 'ahead' : 'ok');
-
-  const limitField = (c, value, label) => `<label class="limit-field"><span class="limit-label">${label}</span>
-      <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="${esc(c)}" inputmode="decimal" placeholder="0" value="${value || ''}" aria-label="${esc(c)} monthly limit in dollars"></span></label>`;
-
-  const budgetCard = (c) => {
-    const lim = budgets[c];
-    const s = spent[c] || 0;
-    const pct = s / lim;
-    const st = statusOf(pct);
-    const status = st === 'over' ? `<span class="status over">${fmt(s - lim)} over</span>`
-      : st === 'ahead' ? `<span class="status ahead">${fmt(lim - s)} left · ahead of pace</span>`
-        : `<span class="status ok">${fmt(lim - s)} left</span>`;
-    return `<div class="bcard">
-      <div class="bcard-top"><span class="bname">${dot(c)}${esc(c)}</span>${status}</div>
-      <div class="bar thick ${st}" role="img" aria-label="${Math.round(pct * 100)}% of budget used, ${pacePct}% of the month gone">
-        <span class="fill" style="width:${Math.min(pct, 1) * 100}%"></span><span class="pace" style="left:${pace * 100}%"></span></div>
-      <div class="bcard-bottom"><span class="sec"><b class="num">${fmt(s)}</b> of ${fmt(lim)} spent</span>${limitField(c, lim, 'Limit')}</div>
-    </div>`;
+  const groupCard = (g) => {
+    const st = statusOf(g.spent, g.limit);
+    const pct = g.limit ? Math.round((g.spent / g.limit) * 100) : null;
+    const ringColor = st === 'over' ? 'var(--neg)' : g.color;
+    return `<section class="card gcard">
+      <div class="gcard-top">
+        <div class="gring">${ring({ size: 72, stroke: 8, limit: g.limit || g.spent || 1, segments: [{ value: g.spent, color: ringColor }], pace: g.limit && ov.isCurrent ? pace : null })}
+          <span class="gring-label num">${pct != null ? `${pct}%` : '—'}</span></div>
+        <div class="grow">
+          <div class="bname">${esc(g.key)}</div>
+          <div class="gcard-fig"><b class="num">${fmt(g.spent)}</b>${g.limit ? ` <span class="sec">of ${fmt(g.limit)}</span>` : ' <span class="sec">spent</span>'}</div>
+          ${words(g.spent, g.limit)}
+        </div>
+      </div>
+      ${splitBar({ ...g, cats: g.cats }, ov, true)}
+      <ul class="legend-list">${g.members.map((c) => {
+        const s = (g.cats.find((x) => x.category === c) || {}).spent || 0;
+        return `<li class="${s ? '' : 'zero'}"><span class="dot" style="background:${catColor(c)}"></span><span class="grow">${esc(c)}</span><span class="num">${fmt(s)}</span></li>`;
+      }).join('')}</ul>
+      <div class="gcard-foot">${moneyField(`group:${g.key}`, g.limit, '0', 'Monthly limit')}
+        <span class="small sec">${g.average ? `Usually ${fmt(g.average)}` : 'No recent spending'}</span></div>
+    </section>`;
   };
 
-  const restRow = (c) => `<div class="bcard compact">
-      <div class="bcard-top"><span class="bname">${dot(c)}${esc(c)}</span>${limitField(c, '', 'Add limit')}</div>
-      <div class="sec small">${averages[c] ? `Usually <b class="num">${fmt(averages[c])}</b> a month` : 'No spending in the last 3 months'}${spent[c] ? ` · <b class="num">${fmt(spent[c])}</b> so far this month` : ''}</div>
-    </div>`;
+  const sumGroups = groups.reduce((s, g) => s + (g.limit || 0), 0);
+  const heroStatus = statusOf(spent, total);
+  const segments = groups.filter((g) => g.spent > 0).map((g) => ({ value: g.spent, color: g.color }));
 
   $app.innerHTML = `${pageHead('Budgets', { sub: `${esc(monthName(ov.month))} · day ${ov.dayNum} of ${ov.daysInMonth}` })}
-    <section class="card hero budget-summary">
-      ${mine.length ? `
-        <div class="label">Left to spend this month</div>
-        <div class="figure ${left < 0 ? 'neg' : ''}" data-count="${left}">${fmt(left)}</div>
-        <div class="compare">${fmt(totalSpent)} spent of ${fmt(totalBudget)} budgeted${statusOf(totalPct) === 'over' ? ' · <span class="status over">over budget</span>' : statusOf(totalPct) === 'ahead' ? ' · <span class="status ahead">ahead of pace</span>' : ' · on track'}</div>
-        <div class="bar thick ${statusOf(totalPct)}" style="margin-top:16px"><span class="fill" style="width:${Math.min(totalPct, 1) * 100}%"></span><span class="pace" style="left:${pace * 100}%"></span></div>
-        <p class="pace-note"><span class="pace-key" aria-hidden="true"></span>The mark shows an even pace: ${pacePct}% of the month has passed, so ${pacePct}% of a budget spent is on track</p>`
-      : `<div class="label">No budgets yet</div>
-        <p class="sec" style="margin:8px 0 0">Add a monthly limit to any category below. You'll see how much is left, and get an email at 80% and when you go over.</p>`}
-      ${rest.some((c) => averages[c] >= 10) ? `<button class="btn secondary" id="suggest" style="margin-top:16px">Fill empty limits from my averages</button>` : ''}
+    <section class="card budget-hero">
+      <div class="hero-ring">
+        ${ring({ size: 200, stroke: 16, limit: total || spent || 1, segments, pace: total && ov.isCurrent ? pace : null, track: heroStatus === 'over' ? 'color-mix(in srgb, var(--neg) 30%, var(--raised))' : 'var(--raised)' })}
+        <div class="ring-center">
+          ${total ? `<div class="small sec">${left >= 0 ? 'Left to spend' : 'Over budget'}</div>
+            <div class="ring-fig num ${left < 0 ? 'neg' : ''}" data-count="${Math.abs(left)}">${fmt(Math.abs(left))}</div>
+            <div class="meta">of ${fmt(total)}</div>`
+          : `<div class="small sec">Spent</div><div class="ring-fig num" data-count="${spent}">${fmt(spent)}</div><div class="meta">no budget yet</div>`}
+        </div>
+      </div>
+      <div class="hero-side">
+        <div class="bname">Overall budget</div>
+        <div class="gcard-fig"><b class="num">${fmt(spent)}</b> <span class="sec">spent${total ? ` of ${fmt(total)}` : ''}</span></div>
+        ${total ? words(spent, total) : ''}
+        <ul class="legend-list groups">${groups.map((g) => `<li class="${g.spent ? '' : 'zero'}"><span class="dot" style="background:${g.color}"></span><span class="grow">${esc(g.key)}</span><span class="num">${fmt(g.spent || 0)}</span></li>`).join('')}</ul>
+        ${moneyField('total', budgets.total, sumGroups ? String(Math.round(sumGroups)) : '0', 'Overall limit')}
+        ${!budgets.total && sumGroups ? `<p class="meta" style="margin:8px 0 0">Blank means the sum of your group limits, ${fmt(sumGroups)}</p>` : ''}
+        ${total && ov.isCurrent ? `<p class="pace-note"><span class="pace-key" aria-hidden="true"></span>The mark shows an even pace: ${pacePct}% of the month has passed</p>` : ''}
+        <button class="btn secondary" id="suggest" style="margin-top:16px">Fill empty limits from my averages</button>
+      </div>
     </section>
 
-    ${mine.length ? `<h2 class="section-title">Your budgets</h2><section class="card bcards">${mine.map(budgetCard).join('')}</section>` : ''}
-    <h2 class="section-title">${mine.length ? 'Not budgeted' : 'Categories'}</h2>
-    <section class="card bcards">${rest.map(restRow).join('')}</section>
+    <h2 class="section-title">Groups</h2>
+    <div class="gcards">${groups.map(groupCard).join('')}</div>
 
     <div class="sticky-save" id="savebar" hidden><span class="small sec">Unsaved changes</span>
       <button class="btn secondary" id="discard">Discard</button><button class="btn" id="save">Save</button></div>`;
@@ -613,10 +735,12 @@ async function renderBudgets() {
   const markDirty = () => { if (bar.hidden) { bar.hidden = false; bar.classList.add('fade-in'); } };
   $app.querySelectorAll('input[data-b]').forEach((i) => (i.oninput = markDirty));
   document.getElementById('discard').onclick = () => route();
-  const suggest = document.getElementById('suggest');
-  if (suggest) suggest.onclick = () => {
+  document.getElementById('suggest').onclick = () => {
     let n = 0;
-    $app.querySelectorAll('input[data-b]').forEach((i) => { if (!i.value && averages[i.dataset.b] >= 10) { i.value = Math.ceil(averages[i.dataset.b] / 10) * 10; n++; } });
+    for (const g of groups) {
+      const i = $app.querySelector(`input[data-b="group:${CSS.escape(g.key)}"]`);
+      if (i && !i.value && g.average >= 10) { i.value = Math.ceil(g.average / 10) * 10; n++; }
+    }
     if (n) markDirty();
     toast(n ? `Filled ${n} limits · Save to keep them` : 'Nothing to fill');
   };

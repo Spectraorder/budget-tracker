@@ -7,6 +7,17 @@ export const CATEGORIES = [
 // Not counted as spending
 export const NON_SPEND = ['Income', 'Transfer'];
 
+// Budgets are set per group (plus one overall limit), not per category.
+export const GROUPS = [
+  { key: 'Food', color: '#d38a3a', cats: ['Dining', 'Groceries'] },
+  { key: 'Bills & housing', color: '#b8962f', cats: ['Housing', 'Bills & Utilities', 'Subscriptions', 'Loans'] },
+  { key: 'Shopping', color: '#c0628f', cats: ['Shopping', 'Home'] },
+  { key: 'Getting around', color: '#4f8fbf', cats: ['Transport', 'Travel'] },
+  { key: 'Fun', color: '#8c74c9', cats: ['Entertainment'] },
+  { key: 'Everything else', color: '#8d8d8d', cats: ['Health', 'Personal Care', 'Education', 'Services', 'Gifts & Charity', 'Fees', 'Other'] },
+];
+export const BUDGET_KEYS = ['total', ...GROUPS.map((g) => `group:${g.key}`)];
+
 const SUBSCRIPTION_RE = /netflix|spotify|hulu|disney|youtube|apple\.com\/bill|icloud|google \*(storage|one)|chatgpt|openai|anthropic|claude|adobe|prime video|amazon prime|max\.com|hbo|paramount|peacock|audible|patreon|github|notion|dropbox|microsoft 365|xbox|playstation|nintendo|crunchyroll/i;
 
 function fromPlaid(primary, detailed) {
