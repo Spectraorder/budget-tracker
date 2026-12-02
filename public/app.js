@@ -992,11 +992,18 @@ async function renderActivity(params) {
     const el = document.getElementById('summary');
     const sum = await api(`/api/transactions/summary?${filterQuery()}`);
     if (seq !== summarySeq || !el.isConnected) return;
-    activitySummary(el, sum, {
+    const draw = () => activitySummary(el, sum, {
       showCats: !merchant && (!state.cat || set) && sum.categories.length > 1,
       onRange: (from, to, label) => { state.range = { key: 'custom', from, to, label }; rerender(); },
       onCat: (c) => { state.cat = c; rerender(); },
     });
+    draw();
+    // the chart is drawn at the card's real width, so redraw it when the window changes size
+    let lastW = el.clientWidth;
+    window.onresize = () => {
+      clearTimeout(window.__rz);
+      window.__rz = setTimeout(() => { if (el.isConnected && el.clientWidth !== lastW) { lastW = el.clientWidth; draw(); } }, 120);
+    };
   };
 
   const byDate = state.sort === 'recent' || state.sort === 'oldest';
@@ -1116,16 +1123,19 @@ function activitySummary(el, sum, { showCats, onRange, onCat }) {
   const binLabel = (b) => (unit === 'day' ? shortDay(b.start) : unit === 'week' ? `Week of ${shortDay(b.start)}` : monthName(b.key));
   const max = Math.max(...bins.map((b) => b.v), 1);
 
-  // chart geometry
-  const W = 640; const H = 140; const padB = 20; const ih = H - padB - 6;
+  // chart geometry, in real pixels of the card's width so text and bars keep their shape at any size
+  const cs = getComputedStyle(el);
+  const W = Math.max(240, el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
+  const H = W < 480 ? 120 : 160; const padB = 20; const ih = H - padB - 6;
   const bw = W / bins.length;
-  const gap = Math.min(4, bw * 0.25);
+  const gap = Math.min(6, bw * 0.25);
+  const barW = Math.max(1, Math.min(bw - gap, 48)); // a handful of bars stays slim instead of becoming blocks
   const avgPer = unit === 'day' ? avg : total / bins.length;
   const bars = bins.map((b, i) => {
     const h = b.v > 0 ? Math.max(2, (b.v / max) * ih) : 0;
     return `<g class="sbar ${b === peak && b.v > 0 ? 'peak' : ''}" data-i="${i}">
       <rect class="hit" x="${(i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H - padB}" fill="transparent"/>
-      ${h ? `<rect x="${(i * bw + gap / 2).toFixed(1)}" y="${(6 + ih - h).toFixed(1)}" width="${Math.max(1, bw - gap).toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3, (bw - gap) / 2).toFixed(1)}"/>` : ''}
+      ${h ? `<rect x="${(i * bw + (bw - barW) / 2).toFixed(1)}" y="${(6 + ih - h).toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(4, barW / 2).toFixed(1)}"/>` : ''}
     </g>`;
   }).join('');
   const avgY = 6 + ih - (avgPer / max) * ih;
@@ -1143,13 +1153,13 @@ function activitySummary(el, sum, { showCats, onRange, onCat }) {
       <div><div class="small sec">Transactions</div><div class="as-fig2 num">${sum.count}</div></div>
       ${!useIn && sum.in > 0 ? `<div><div class="small sec">Money in</div><div class="as-fig2 num pos">${fmt(sum.in)}</div></div>` : ''}
     </div>
-    <div class="as-chart">
-      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(`${useIn ? 'Money in' : 'Spending'} by ${unit}, highest ${fmt(peak.v)} on ${binLabel(peak)}`)}">
+    <div class="as-chart" style="height:${H}px">
+      <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${useIn ? 'Money in' : 'Spending'} by ${unit}, highest ${fmt(peak.v)} on ${binLabel(peak)}`)}">
         <line x1="0" x2="${W}" y1="${6 + ih}" y2="${6 + ih}" stroke="var(--line)"/>
         ${avgPer > 0 ? `<line class="avg" x1="0" x2="${W}" y1="${avgY.toFixed(1)}" y2="${avgY.toFixed(1)}"/>` : ''}
         ${bars}
+        <g class="as-labels" aria-hidden="true">${labels}</g>
       </svg>
-      <svg class="as-labels" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${labels}</svg>
       <div class="chart-tip" hidden></div>
     </div>
     <div class="as-legend small muted"><span><i class="avg-key"></i>Average per ${unit}</span>${peak.v > 0 ? `<span>Highest: ${esc(binLabel(peak))} · ${fmt(peak.v)}</span>` : ''}</div>

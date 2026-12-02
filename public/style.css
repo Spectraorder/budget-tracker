@@ -588,8 +588,8 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .as-figs { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: flex-end; }
 .as-fig { font-family: var(--mono); font-size: 28px; line-height: 34px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .as-fig2 { font-family: var(--mono); font-size: 17px; line-height: 24px; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
-.as-chart { position: relative; margin-top: 16px; height: 140px; }
-.as-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.as-chart { position: relative; margin-top: 16px; }
+.as-chart svg { display: block; overflow: visible; max-width: 100%; height: auto; } /* fits while a resize redraw is pending */
 .as-labels text { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
 .as-chart .sbar rect:not(.hit) { fill: color-mix(in srgb, var(--accent) 55%, transparent); transition: fill 120ms var(--ease); }
 .as-chart .sbar.peak rect:not(.hit) { fill: var(--accent); }
@@ -611,7 +611,6 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
   .act-sum { padding: 16px; }
   .as-fig { font-size: 24px; line-height: 30px; }
   .as-figs { gap: 8px 20px; }
-  .as-chart { height: 112px; }
 }
 
 /* Recurring: the charges for the picked day slide in one after another */
@@ -647,7 +646,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .since { margin-top: 8px; color: var(--ink-2); }
 
 /* Budgets page: income against what's budgeted */
-.bud-income { padding: 20px; margin-bottom: 8px; }
+.bud-income { padding: 20px; margin: 16px 0 8px; }
 .bi-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .bi-fig { font-family: var(--mono); font-size: 22px; line-height: 28px; font-weight: 500; margin: 2px 0; font-variant-numeric: tabular-nums; }
 .bi-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--raised); margin-top: 16px; }
