@@ -5,6 +5,7 @@
   --side: #f1f0ec;
   --card: #ffffff;
   --raised: #f0efeb;
+  --track: rgba(28, 27, 25, 0.08); /* empty part of a bar: visible on a card and on a hovered row */
   --ink: #1c1b19;            /* primary text */
   --ink-2: #55534e;          /* secondary text */
   --ink-3: #75736d;          /* muted text, icons */
@@ -28,7 +29,7 @@
 }
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
-    --bg: #141413; --side: #101010; --card: #1b1b1a; --raised: #242422;
+    --bg: #141413; --side: #101010; --card: #1b1b1a; --raised: #242422; --track: rgba(236, 235, 231, 0.09);
     --ink: #ecebe7; --ink-2: #a6a49e; --ink-3: #8a8882;
     --line: rgba(236, 235, 231, 0.08); --line-2: rgba(236, 235, 231, 0.14);
     --accent: #7c9cff; --accent-ink: #0b1020; --accent-text: #9db4ff; --accent-wash: rgba(124, 156, 255, 0.14);
@@ -38,7 +39,7 @@
   }
 }
 :root[data-theme="dark"] {
-  --bg: #141413; --side: #101010; --card: #1b1b1a; --raised: #242422;
+  --bg: #141413; --side: #101010; --card: #1b1b1a; --raised: #242422; --track: rgba(236, 235, 231, 0.09);
   --ink: #ecebe7; --ink-2: #a6a49e; --ink-3: #8a8882;
   --line: rgba(236, 235, 231, 0.08); --line-2: rgba(236, 235, 231, 0.14);
   --accent: #7c9cff; --accent-ink: #0b1020; --accent-text: #9db4ff; --accent-wash: rgba(124, 156, 255, 0.14);
@@ -306,7 +307,7 @@ aside#side { display: none; }
 .tag.neg { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 35%, transparent); }
 
 /* ---------- budget bar ---------- */
-.bar { position: relative; height: 6px; border-radius: 3px; background: var(--raised); margin-top: 8px; }
+.bar { position: relative; height: 6px; border-radius: 3px; background: var(--track); margin-top: 8px; }
 .bar > .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--ink-3); }
 .bar.ahead > .fill { background: var(--warn); }
 .bar.over > .fill { background: var(--neg); }
@@ -374,19 +375,22 @@ aside#side { display: none; }
 }
 
 /* ---------- split bar: a group's spending broken into its categories ---------- */
-.split { position: relative; height: 8px; border-radius: 4px; background: var(--raised); margin-top: 8px; overflow: visible; }
+.split { position: relative; height: 8px; border-radius: 4px; background: var(--track); margin-top: 8px; overflow: visible; }
 .split.thick { height: 12px; border-radius: 6px; margin-top: 16px; }
 .split .seg { position: absolute; top: 0; bottom: 0; }
-.split .seg:first-child { border-radius: 4px 0 0 4px; }
-.split.thick .seg:first-child { border-radius: 6px 0 0 6px; }
+.split .seg:first-child { border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
+.split .seg.end { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
+.split.thick .seg:first-child { border-top-left-radius: 6px; border-bottom-left-radius: 6px; }
+.split.thick .seg.end { border-top-right-radius: 6px; border-bottom-right-radius: 6px; }
 .split .seg + .seg { box-shadow: -1.5px 0 0 var(--card); }
 .split.is-over { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--neg) 60%, transparent); }
 .split .limit-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--neg); border-radius: 1px; }
 /* Past the limit: the colors are dimmed and striped red, so overspending reads at a glance */
 .split .over-zone {
-  position: absolute; top: 0; bottom: 0; right: 0; border-radius: 0 6px 6px 0;
+  position: absolute; top: 0; bottom: 0; right: 0; border-radius: 0 4px 4px 0;
   background: repeating-linear-gradient(135deg, var(--neg) 0 2px, transparent 2px 6px), color-mix(in srgb, var(--card) 55%, transparent);
 }
+.split.thick .over-zone { border-radius: 0 6px 6px 0; }
 .over-key { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--neg); }
 .over-key i { width: 16px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--neg) 0 2px, transparent 2px 6px), var(--raised); }
 
@@ -439,7 +443,7 @@ aside#side { display: none; }
 .cat-line .num { color: var(--ink); }
 .cat-line .of { color: var(--ink-3); }
 .cat-list li.zero, .cat-list li.zero .num { color: var(--ink-3); }
-.mini-bar { height: 4px; border-radius: 2px; background: var(--raised); margin: 6px 0 0 18px; overflow: hidden; }
+.mini-bar { height: 4px; border-radius: 2px; background: var(--track); margin: 6px 0 0 18px; overflow: hidden; }
 .mini-bar span { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); }
 .mini-bar.ok span { background: var(--accent); }
 .mini-bar.ahead span { background: var(--warn); }
@@ -649,7 +653,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .inv-facts b { font-family: var(--mono); font-size: 17px; line-height: 24px; font-weight: 500; }
 .inv-habit { display: flex; align-items: center; gap: 6px; margin-top: 16px; }
 .inv-habit .i { width: 16px; height: 16px; }
-.alloc { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--raised); margin-top: 16px; }
+.alloc { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--track); margin-top: 16px; }
 .alloc span + span { box-shadow: -1.5px 0 0 var(--card); }
 .alloc-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
 .alloc-key span { display: inline-flex; align-items: center; gap: 6px; }
@@ -732,7 +736,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .flow { display: grid; gap: 8px; margin-top: 16px; }
 .flow-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
 .flow-label { color: var(--ink-2); }
-.flow-track { height: 8px; border-radius: 4px; background: var(--raised); overflow: hidden; }
+.flow-track { height: 8px; border-radius: 4px; background: var(--track); overflow: hidden; }
 .flow-track span { display: block; height: 100%; border-radius: 4px; }
 .flow-num { font-family: var(--mono); font-size: 12px; color: var(--ink-2); text-align: right; min-width: 84px; font-variant-numeric: tabular-nums; }
 .flow-net { margin-top: 12px; font-size: 13px; font-weight: 500; }
@@ -755,7 +759,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .bud-income { padding: 20px; margin: 16px 0 8px; }
 .bi-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
 .bi-fig { font-family: var(--mono); font-size: 22px; line-height: 28px; font-weight: 500; margin: 2px 0; font-variant-numeric: tabular-nums; }
-.bi-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--raised); margin-top: 16px; }
+.bi-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--track); margin-top: 16px; }
 .bi-bar span { height: 100%; }
 .bi-bar span + span { box-shadow: -1.5px 0 0 var(--card); }
 .bi-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }

@@ -525,7 +525,7 @@ function budgetBlock(b, ov) {
     ? cats.filter((c) => c.limit || c.spent).map((c) => ({ key: c.category, color: catColor(c.category), spent: c.spent, limit: c.limit, filter: c.category })).sort((a, b) => b.spent - a.spent || (b.limit || 0) - (a.limit || 0))
     : groups.filter((g) => g.limit || g.spent).map((g) => ({ ...g, filter: `group:${g.key}` }));
   const left = b.limit - b.spent;
-  const pct = Math.round((b.spent / b.limit) * 100);
+  const pct = Math.max(0, Math.round((b.spent / b.limit) * 100));
   // Everything links to Activity for this month: the block to the whole budget, each row to its group or category
   const activity = (cat) => `#/activity?cat=${encodeURIComponent(cat)}&month=${ov.month}`;
   const kidRow = (k) => {
@@ -561,7 +561,7 @@ function budgetRow(g, ov) {
     <div class="top"><span class="name">${gdot}${esc(g.key)}</span>
       <span class="amount">${fmt(g.spent)} <span class="muted">/ ${fmt(g.limit)}</span></span></div>
     ${splitBar(g)}
-    <div class="under meta"><span>${status}</span><span>${Math.round(pct * 100)}%</span></div></a>`;
+    <div class="under meta"><span>${status}</span><span>${Math.max(0, Math.round(pct * 100))}%</span></div></a>`;
 }
 
 /** Bar split into each category's share, against the group's limit */
@@ -575,7 +575,8 @@ function splitBar(g, thick = false) {
   let left = 0;
   const segs = parts.map((c) => {
     const w = (c.spent / denom) * 100;
-    const s = `<span class="seg" style="left:${left}%;width:${w}%;background:${catColor(c.category)}" title="${esc(c.category)} ${fmt(c.spent)}"></span>`;
+    const end = left + w >= 99.9; // the piece that reaches the end gets the bar's rounded end
+    const s = `<span class="seg${end ? ' end' : ''}" style="left:${left}%;width:${w}%;background:${catColor(c.category)}" title="${esc(c.category)} ${fmt(c.spent)}"></span>`;
     left += w;
     return s;
   }).join('');
@@ -1524,7 +1525,7 @@ async function renderBudgets() {
 
   const groupCard = (g) => {
     const st = statusOf(g.spent, g.limit);
-    const pct = g.limit ? Math.round((g.spent / g.limit) * 100) : null;
+    const pct = g.limit ? Math.max(0, Math.round((g.spent / g.limit) * 100)) : null; // refunds can make spending negative
     return `<section class="card gcard" style="--tint:${g.color}">
       <div class="gcard-top">
         <div class="gring">${ring({ size: 64, stroke: 7, limit: g.limit || g.spent || 1, segments: [{ value: g.spent, color: st === 'over' ? 'var(--neg)' : g.color }] })}
@@ -1808,9 +1809,9 @@ async function renderInvestments() {
   const valueEl = document.getElementById('inv-value');
   api('/api/investments/history').then(({ points }) => {
     if (!valueEl.isConnected) return;
-    const drawValue = () => {
+    const drawValue = (animate = false) => {
       const range = state.invRange || 'all';
-      drawValueChart(valueEl, points, range);
+      drawValueChart(valueEl, points, range, { animate });
       // how the value moved over the period: what you added vs what the market did
       const keep = range === '1m' ? 31 : range === '3m' ? 92 : points.length;
       const span = points.slice(-keep);
@@ -1822,11 +1823,11 @@ async function renderInvestments() {
         · you added <b>${fmt(added)}</b> · market <b class="${market >= 0 ? 'pos' : 'neg'}">${signed(market)}</b>`;
     };
     drawValue();
-    redrawOnResize(valueEl, drawValue);
+    redrawOnResize(valueEl, () => drawValue());
     document.querySelectorAll('[data-range]').forEach((btn) => (btn.onclick = () => {
       state.invRange = btn.dataset.range;
       document.querySelectorAll('[data-range]').forEach((x) => x.setAttribute('aria-pressed', String(x === btn)));
-      drawValue();
+      drawValue(true);
     }));
   }).catch(() => { valueEl.innerHTML = '<div class="card-foot small muted">Couldn\'t load the history</div>'; });
 }
@@ -1843,52 +1844,91 @@ function redrawOnResize(el, draw) {
   ro.observe(el);
 }
 
-/** Investments: what it was worth each day (line and area) against what had been put in (dashed). */
-function drawValueChart(el, allPoints, range = 'all') {
-  // 1m / 3m: the last 30 / 91 days, with the scale zoomed to that stretch so movement shows
-  const keep = range === '1m' ? 31 : range === '3m' ? 92 : allPoints.length;
-  const points = allPoints.slice(-keep);
+/** The part of the history a period shows, and the y scale for it (round-number gridlines). */
+function valueView(points, range) {
+  const n = points.length;
+  const keep = range === '1m' ? 31 : range === '3m' ? 92 : n;
+  const i0 = Math.max(0, n - keep);
+  const vals = points.slice(i0).flatMap((p) => [p.value, p.invested]);
+  if (range === 'all') {
+    const max = niceMax(Math.max(...vals, 1) * 1.04);
+    return { i0, lo: 0, max, grid: max / 4 };
+  }
+  // zoomed to the stretch so its movement shows
+  const mn = Math.min(...vals); const mx = Math.max(...vals);
+  const span = Math.max(mx - mn, mx * 0.02, 50);
+  const raw = span / 4; const p10 = 10 ** Math.floor(Math.log10(raw));
+  const step = Math.max(mx >= 1000 ? 100 : 1, [1, 2, 2.5, 5, 10].map((m) => m * p10).find((s) => s >= raw));
+  const lo = Math.max(0, Math.floor((mn - span * 0.1) / step) * step);
+  const max = Math.ceil((mx + span * 0.1) / step) * step;
+  return { i0, lo, max, grid: step * Math.ceil((max - lo) / step / 5) };
+}
+
+/**
+ * Investments: what it was worth each day (line and area) against what had been put in (dashed).
+ * Switching the period animates the view: it slides and rescales to the new stretch.
+ */
+function drawValueChart(el, points, range = 'all', { animate = false } = {}) {
   if (points.length < 2) { el.innerHTML = '<div class="card-foot small muted">Not enough history yet</div>'; return; }
+  const target = valueView(points, range);
+  const from = animate && el.__view ? el.__view : target;
+  cancelAnimationFrame(el.__anim || 0);
+  if (from === target || reduceMotion()) { paintValueChart(el, points, target); return; }
+  const t0 = performance.now(); const dur = 520;
+  const lerp = (a, b, k) => a + (b - a) * k;
+  const step = (now) => {
+    const p = Math.min(1, Math.max(0, (now - t0) / dur)); // the first frame can be stamped just before the click
+    const k = 1 - Math.pow(1 - p, 3); // ease out
+    paintValueChart(el, points, {
+      i0: lerp(from.i0, target.i0, k), lo: lerp(from.lo, target.lo, k), max: lerp(from.max, target.max, k), grid: target.grid,
+    }, p < 1);
+    if (p < 1) el.__anim = requestAnimationFrame(step);
+    else paintValueChart(el, points, target);
+  };
+  el.__anim = requestAnimationFrame(step);
+}
+
+function paintValueChart(el, points, view, moving = false) {
+  el.__view = view;
+  const n = points.length;
   const W = Math.max(240, el.clientWidth - 40); const H = W < 480 ? 170 : 220;
   const pad = { t: 10, b: 24, r: 52 };
   const iw = W - pad.r; const ih = H - pad.t - pad.b;
-  const vals = points.flatMap((p) => [p.value, p.invested]);
-  let lo = 0; let max = niceMax(Math.max(...vals, 1) * 1.04); let gridEvery = max / 4;
-  if (range !== 'all') {
-    const mn = Math.min(...vals); const mx = Math.max(...vals);
-    const span = Math.max(mx - mn, mx * 0.02, 50);
-    const raw = span / 4; const p10 = 10 ** Math.floor(Math.log10(raw));
-    const step = Math.max(mx >= 1000 ? 100 : 1, [1, 2, 2.5, 5, 10].map((m) => m * p10).find((s) => s >= raw));
-    lo = Math.max(0, Math.floor((mn - span * 0.1) / step) * step);
-    max = Math.ceil((mx + span * 0.1) / step) * step;
-    gridEvery = step * Math.ceil((max - lo) / step / 5); // at most about 5 gridlines
-  }
-  const x = (i) => (i / (points.length - 1)) * iw;
+  const { i0, lo, max } = view;
+  const x = (i) => ((i - i0) / Math.max(1e-6, n - 1 - i0)) * iw;
   const y = (v) => pad.t + (1 - (v - lo) / (max - lo)) * ih;
-  const path = (key) => points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p[key]).toFixed(1)}`).join(' ');
-  // put in changes in steps (deposits), so draw it as a staircase
-  const stairs = points.map((p, i) => (i ? `H${x(i).toFixed(1)} V${y(p.invested).toFixed(1)}` : `M0 ${y(p.invested).toFixed(1)}`)).join(' ');
+  // only the points in view (plus one either side) are drawn; the rest is clipped
+  const first = Math.max(0, Math.floor(i0) - 1);
+  const shown = points.map((p, i) => [p, i]).slice(first);
+  const path = (key) => shown.map(([p, i], k) => `${k ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p[key]).toFixed(1)}`).join(' ');
+  const stairs = shown.map(([p, i], k) => (k ? `H${x(i).toFixed(1)} V${y(p.invested).toFixed(1)}` : `M${x(i).toFixed(1)} ${y(p.invested).toFixed(1)}`)).join(' ');
+
   let g = '';
-  // gridlines on round numbers: quarters of the full scale, or the zoomed scale's own step
-  const gridStep = range === 'all' ? max / 4 : gridEvery;
-  for (let v = lo; v <= max + 0.01; v += gridStep) {
+  const start = Math.ceil(lo / view.grid - 1e-6) * view.grid;
+  for (let v = start; v <= max + 0.01; v += view.grid) {
     g += `<line x1="0" x2="${iw}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${W}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${shortMoney(v)}</text>`;
   }
   const label = (p) => new Date(`${p.date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
-  const ticks = [0, Math.floor((points.length - 1) / 2), points.length - 1];
+  const a = Math.round(i0);
+  const ticks = [a, Math.round((a + n - 1) / 2), n - 1];
   g += ticks.map((i) => { const t = label(points[i]); const half = t.length * 3.3; return `<text x="${Math.min(iw - half, Math.max(half, x(i))).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(t)}</text>`; }).join('');
-  g += `<path d="${path('value')} L${iw} ${y(lo)} L0 ${y(lo)} Z" fill="#3a9c9c" fill-opacity="0.10"/>`;
+  const id = el.id || 'vc';
+  g += `<clipPath id="${id}-clip"><rect x="0" y="0" width="${iw}" height="${H - pad.b}"/></clipPath><g clip-path="url(#${id}-clip)">`;
+  g += `<path d="${path('value')} L${iw} ${y(lo)} L${x(shown[0][1])} ${y(lo)} Z" fill="#3a9c9c" fill-opacity="0.10"/>`;
   g += `<path d="${stairs}" fill="none" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="4 4"/>`;
-  g += `<path d="${path('value')}" fill="none" stroke="#3a9c9c" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>`;
-  const lastP = points[points.length - 1];
+  g += `<path d="${path('value')}" fill="none" stroke="#3a9c9c" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/></g>`;
+  const lastP = points[n - 1];
   g += `<circle cx="${iw}" cy="${y(lastP.value).toFixed(1)}" r="4" fill="var(--card)" stroke="#3a9c9c" stroke-width="2.25"/>`;
   el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Value over time compared with money put in">${g}
       <g class="hover" opacity="0"><line class="guide" y1="${pad.t}" y2="${y(lo)}" stroke="var(--ink)" stroke-opacity="0.35"/><circle class="dv" r="4.5" fill="#3a9c9c" stroke="var(--card)" stroke-width="2"/></g></svg>
     <div class="chart-tip" hidden></div>`;
+  if (moving) return; // no hover while the view is sliding
+
   const svg = el.querySelector('svg'); const hov = svg.querySelector('.hover'); const tip = el.querySelector('.chart-tip');
   const show = (clientX) => {
     const r = svg.getBoundingClientRect();
-    const i = Math.max(0, Math.min(points.length - 1, Math.round(((clientX - r.left) / r.width) * W / iw * (points.length - 1))));
+    const fx = ((clientX - r.left) / r.width) * W / iw;
+    const i = Math.max(a, Math.min(n - 1, Math.round(i0 + fx * (n - 1 - i0))));
     const p = points[i]; const hx = x(i);
     hov.setAttribute('opacity', 1);
     hov.querySelector('.guide').setAttribute('x1', hx); hov.querySelector('.guide').setAttribute('x2', hx);
