@@ -155,12 +155,24 @@ export async function recurring(env) {
       out.push({
         merchant: last.merchant, category: last.category, logo: list.find((r) => r.logo)?.logo || null, tile_color: list.find((r) => r.tile_color)?.tile_color || null, icon: list.find((r) => r.icon)?.icon || null,
         cadence: f.cadence, amount, variable: f.variable, monthly: round(monthly), lastDate: last.date,
-        nextDate: new Date(Date.parse(last.date) + f.gap * 864e5).toISOString().slice(0, 10), count: f.charges.length,
+        nextDate: nextChargeDate(last.date, f.cadence, f.gap), count: f.charges.length,
       });
     }
   }
   out.sort((a, b) => b.monthly - a.monthly);
   return { items: out, monthlyTotal: round(out.reduce((s, r) => s + r.monthly, 0)) };
+}
+
+// Monthly and yearly charges land on the same day of the month (clamped for short months);
+// weekly ones every 7 days
+function nextChargeDate(lastDate, cadence, gap) {
+  const d = new Date(`${lastDate}T00:00:00Z`);
+  if (cadence === 'weekly') return new Date(d.getTime() + 7 * 864e5).toISOString().slice(0, 10);
+  if (cadence !== 'monthly' && cadence !== 'yearly') return new Date(d.getTime() + gap * 864e5).toISOString().slice(0, 10);
+  const months = cadence === 'yearly' ? 12 : 1;
+  const t = new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() + months, 1));
+  const dim = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+  return new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(d.getUTCDate(), dim))).toISOString().slice(0, 10);
 }
 
 function amountClusters(list) {

@@ -563,8 +563,8 @@ async function renderOverview() {
           <div class="card-head"><h2>Coming up</h2><a href="#/recurring">${fmt(rec.monthlyTotal)}/mo</a></div>
           ${soon.length ? `<div class="rows">${soon.map((r) => `
             <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}"><span class="cal">${esc(monthName(r.nextDate.slice(0, 7), { month: 'short' }))}<b>${Number(r.nextDate.slice(8))}</b></span>
-              <span class="grow ellipsis">${esc(nice(r.merchant))}<span class="meta" style="display:block">${esc(r.cadence)}</span></span>
-              <span class="amount">${r.variable ? '~' : ''}${fmt(r.amount)}</span></a>`).join('')}</div>`
+              <span class="grow ellipsis">${esc(nice(r.merchant))}<span class="meta" style="display:block">${esc(r.cadence)}${r.variable ? ", amount varies" : ""}</span></span>
+              <span class="amount">${fmt(r.amount)}</span></a>`).join('')}</div>`
             : '<div class="card-foot small muted">No recurring charges due soon</div>'}
         </section>
 
@@ -659,15 +659,143 @@ async function renderRecurring() {
       <div class="card stat"><div class="small sec">Per month</div><div class="figure" data-count="${rec.monthlyTotal}">${fmt(rec.monthlyTotal)}</div></div>
       <div class="card stat"><div class="small sec">Per year</div><div class="figure" data-count="${rec.monthlyTotal * 12}">${fmt(rec.monthlyTotal * 12)}</div></div>
     </div>
+    ${rec.items.length ? '<section class="card rcal" id="rcal"></section>' : ''}
     ${groups.length ? groups.map(([label, list]) => `<div class="section-title">${label}</div>
       <section class="card"><div class="rows">${list.map((r) => `
         <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}"><span class="cal">${esc(monthName(r.nextDate.slice(0, 7), { month: 'short' }))}<b>${Number(r.nextDate.slice(8))}</b></span>
           ${tile(r, true)}
           <span class="grow ellipsis"><span class="title">${esc(nice(r.merchant))}</span>
             <span class="meta" style="display:block">${esc(r.cadence)}${r.variable ? ', amount varies' : ''} · last ${esc(shortDate(r.lastDate))}</span></span>
-          <span class="amount">${r.variable ? '~' : ''}${fmt(r.amount)}</span></a>`).join('')}</div></section>`).join('')
+          <span class="amount">${fmt(r.amount)}</span></a>`).join('')}</div></section>`).join('')
       : '<section class="card empty">No recurring charges found yet</section>'}`;
+  if (rec.items.length) recurringCalendar(document.getElementById('rcal'), rec.items);
 }
+
+// ---- Recurring calendar ----
+const isoUTC = (d) => d.toISOString().slice(0, 10);
+
+/** Dates a recurring charge lands on within one month, projected forward from its last charge. */
+function chargeDates(r, month) {
+  const [y, m] = month.split('-').map(Number);
+  const start = `${month}-01`;
+  const end = `${month}-${String(daysInMonthOf(month)).padStart(2, '0')}`;
+  const base = new Date(`${r.lastDate}T00:00:00Z`);
+  const out = [];
+  for (let k = 0; k < 600; k++) {
+    let d;
+    if (r.cadence === 'weekly') d = new Date(base.getTime() + k * 7 * 864e5);
+    else {
+      // monthly / yearly keep the same day of month, clamped to short months
+      const months = r.cadence === 'yearly' ? 12 * k : k;
+      const t = new Date(Date.UTC(base.getUTCFullYear(), base.getUTCMonth() + months, 1));
+      const dim = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth() + 1, 0)).getUTCDate();
+      d = new Date(Date.UTC(t.getUTCFullYear(), t.getUTCMonth(), Math.min(base.getUTCDate(), dim)));
+    }
+    const s = isoUTC(d);
+    if (s > end) break;
+    if (s >= start) out.push(s);
+  }
+  return out;
+}
+const daysInMonthOf = (month) => { const [y, m] = month.split('-').map(Number); return new Date(Date.UTC(y, m, 0)).getUTCDate(); };
+
+function recurringCalendar(el, items) {
+  const today = todayStr();
+  const thisMonth = today.slice(0, 7);
+  let month = state.recMonth || thisMonth;
+  let selected = null;
+
+  const draw = () => {
+    // every charge this month: { date, item, status: paid | due | late }
+    const byDay = {};
+    for (const r of items) {
+      for (const date of chargeDates(r, month)) {
+        const status = date <= r.lastDate ? 'paid' : date < today ? 'late' : 'due';
+        (byDay[date] ||= []).push({ date, r, status });
+      }
+    }
+    const all = Object.values(byDay).flat();
+    const total = all.reduce((s, c) => s + c.r.amount, 0);
+    const left = all.filter((c) => c.status !== 'paid').reduce((s, c) => s + c.r.amount, 0);
+    if (!selected || selected.slice(0, 7) !== month) {
+      // default: today if in this month, else the first day with a charge
+      const days = Object.keys(byDay).sort();
+      selected = month === thisMonth ? (days.find((d) => d >= today) || today) : (days[0] || `${month}-01`);
+    }
+
+    const [y, m] = month.split('-').map(Number);
+    const lead = new Date(Date.UTC(y, m - 1, 1)).getUTCDay(); // Sunday first
+    const dim = daysInMonthOf(month);
+    let cells = '';
+    for (let i = 0; i < lead; i++) cells += '<span class="cal-cell blank" aria-hidden="true"></span>';
+    for (let d = 1; d <= dim; d++) {
+      const date = `${month}-${String(d).padStart(2, '0')}`;
+      const list = byDay[date] || [];
+      const sum = list.reduce((s, c) => s + c.r.amount, 0);
+      const allPaid = list.length && list.every((c) => c.status === 'paid');
+      const anyLate = list.some((c) => c.status === 'late');
+      const cls = ['cal-cell', list.length ? 'has' : '', date === today ? 'today' : '', date === selected ? 'sel' : '',
+        date < today ? 'past' : '', allPaid ? 'paid' : '', anyLate ? 'late' : ''].filter(Boolean).join(' ');
+      const label = `${monthName(month, { month: 'long' })} ${d}${list.length ? `, ${list.length} charge${list.length > 1 ? 's' : ''}, ${fmt(sum)}` : ''}`;
+      cells += `<button type="button" class="${cls}" data-date="${date}" aria-pressed="${date === selected}" aria-label="${esc(label)}">
+        <span class="cal-num">${d}</span>
+        ${list.length ? `<span class="cal-dots">${list.slice(0, 3).map((c) => calMark(c.r)).join('')}${list.length > 3 ? `<i class="more">+${list.length - 3}</i>` : ''}</span>
+          <span class="cal-sum">${fmtShort(sum)}</span>` : ''}
+      </button>`;
+    }
+
+    const sel = (byDay[selected] || []).sort((a, b) => b.r.amount - a.r.amount);
+    const statusTag = (s) => (s === 'paid' ? `<span class="rtag paid">${icon('check')}Paid</span>` : s === 'late' ? '<span class="rtag late">Not seen yet</span>' : '<span class="rtag due">Upcoming</span>');
+    el.innerHTML = `
+      <div class="rcal-head">
+        <div><h2>${esc(monthName(month))}</h2>
+          <div class="meta">${all.length ? `${all.length} charge${all.length > 1 ? 's' : ''} · ${fmt(total)}${month >= thisMonth && left && left !== total ? ` · ${fmt(left)} still to come` : ''}` : 'No charges expected'}</div></div>
+        <div class="stepper">
+          <button class="icon-btn" data-step="-1" aria-label="Previous month" ${month <= addMonthStr(thisMonth, -6) ? 'disabled' : ''}>${icon('left')}</button>
+          <button class="icon-btn" data-step="1" aria-label="Next month" ${month >= addMonthStr(thisMonth, 12) ? 'disabled' : ''}>${icon('right')}</button>
+        </div>
+      </div>
+      <div class="cal-grid" role="group" aria-label="${esc(monthName(month))} calendar">
+        ${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w) => `<span class="cal-wd" aria-hidden="true">${w}</span>`).join('')}
+        ${cells}
+      </div>
+      <div class="cal-day">
+        <div class="cal-day-head">${esc(new Date(`${selected}T12:00:00`).toLocaleDateString('en-US', { weekday: 'long', month: 'long', day: 'numeric' }))}${selected === today ? ' · today' : ''}</div>
+        ${sel.length ? `<div class="rows">${sel.map((c) => `
+          <a href="#/activity?merchant=${encodeURIComponent(c.r.merchant)}">${tile(c.r)}
+            <span class="grow ellipsis"><span class="title">${esc(nice(c.r.merchant))}</span>
+              <span class="meta" style="display:block">${esc(c.r.cadence)}${c.r.variable ? ', amount varies' : ''}</span></span>
+            ${statusTag(c.status)}<span class="amount">${fmt(c.r.amount)}</span></a>`).join('')}</div>`
+          : '<div class="meta cal-none">Nothing due this day</div>'}
+      </div>`;
+
+    el.querySelectorAll('[data-date]').forEach((b) => (b.onclick = () => { selected = b.dataset.date; draw(); el.querySelector(`[data-date="${selected}"]`)?.focus(); }));
+    el.querySelectorAll('[data-step]').forEach((b) => (b.onclick = () => {
+      month = addMonthStr(month, Number(b.dataset.step)); state.recMonth = month; selected = null; draw();
+    }));
+    // arrow keys move between days
+    el.querySelector('.cal-grid').onkeydown = (e) => {
+      const moves = { ArrowLeft: -1, ArrowRight: 1, ArrowUp: -7, ArrowDown: 7 };
+      if (!(e.key in moves)) return;
+      e.preventDefault();
+      const d = new Date(`${selected}T12:00:00`); d.setDate(d.getDate() + moves[e.key]);
+      const next = isoDay(d);
+      if (next.slice(0, 7) !== month) return;
+      selected = next; draw(); el.querySelector(`[data-date="${selected}"]`)?.focus();
+    };
+  };
+  draw();
+}
+
+// small logo for a calendar day: the merchant's logo or image, else a dot in its category color
+function calMark(r) {
+  const src = r.icon || (r.logo ? logoSrc(r.logo) : null);
+  if (src) return `<img src="${esc(src)}" alt="" loading="lazy" onerror="this.replaceWith(Object.assign(document.createElement('i'),{className:'dotm',style:'background:${catColor(r.category)}'}))">`;
+  if (r.tile_color) return `<i class="dotm" style="background:${r.tile_color}"></i>`;
+  return `<i class="dotm" style="background:${catColor(r.category)}"></i>`;
+}
+const fmtShort = (n) => (n >= 1000 ? `$${(n / 1000).toFixed(n >= 10000 ? 0 : 1)}k` : `$${Math.round(n)}`);
+const addMonthStr = (month, n) => { const [y, m] = month.split('-').map(Number); return new Date(Date.UTC(y, m - 1 + n, 1)).toISOString().slice(0, 7); };
 
 // ================= activity =================
 // ---- Activity filters: date range and sort order ----
