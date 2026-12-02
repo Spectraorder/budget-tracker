@@ -196,9 +196,8 @@ function renderNav(active) {
   side.querySelector('.side-nav').innerHTML = [...NAV, ['settings', 'Settings', '#/settings']]
     .map(([k, label, href]) => `<a href="${href}" class="${k === active ? 'on' : ''}" ${k === active ? 'aria-current="page"' : ''}>${icon(k)}${label}</a>`).join('');
   tabs.innerHTML = NAV.map(([k, label, href]) => `<a href="${href}" class="${k === active || (active === 'settings' && k === 'accounts') ? 'on' : ''}">${icon(k)}<span>${label}</span></a>`).join('');
-  const sync = document.getElementById('side-sync');
-  sync.innerHTML = `${icon('sync')}<span>${state.lastSync ? `Synced ${esc(ago(state.lastSync))}` : "Sync now"}</span>`;
-  sync.onclick = syncNow;
+  document.getElementById('side-sync').onclick = () => syncNow();
+  paintSync();
 }
 
 function pageHead(title, { sub = '', right = '', back = '' } = {}) {
@@ -567,14 +566,51 @@ async function renderOverview() {
   bindTxRows(document.getElementById('recent'), recent.rows, renderOverview);
 }
 
-async function syncNow() {
-  toast('Syncing');
-  try {
-    const r = await api('/api/sync', { method: 'POST' });
-    toast(r.errors.length ? `Synced with problems: ${r.errors[0]}` : `Synced · ${r.added} new`);
-    route();
-  } catch (e) { toast(e.message); }
+// Pull new transactions from the banks. quiet: automatic syncs only speak up when something changed.
+let syncing = null;
+async function syncNow({ quiet = false } = {}) {
+  if (syncing) return syncing;
+  state.syncing = true;
+  paintSync();
+  if (!quiet) toast('Syncing');
+  syncing = (async () => {
+    try {
+      const r = await api('/api/sync', { method: 'POST' });
+      state.lastSync = r.lastSync || new Date().toISOString();
+      if (!quiet || r.added || r.errors.length) {
+        toast(r.errors.length ? `Synced with problems: ${r.errors[0]}` : r.added ? `Synced · ${r.added} new` : 'Up to date');
+      }
+      if (!quiet || r.added) await route();
+    } catch (e) { if (!quiet) toast(e.message); } finally {
+      state.syncing = false; syncing = null; paintSync();
+    }
+  })();
+  return syncing;
 }
+
+// Sidebar sync line: "Syncing…", "Synced 5 min ago" or "Sync now"
+function paintSync() {
+  const sync = document.getElementById('side-sync');
+  if (!sync) return;
+  sync.classList.toggle('is-syncing', Boolean(state.syncing));
+  sync.disabled = Boolean(state.syncing);
+  sync.innerHTML = `${icon('sync')}<span>${state.syncing ? 'Syncing…' : state.lastSync ? `Synced ${esc(ago(state.lastSync))}` : 'Sync now'}</span>`;
+}
+
+// Sync on its own when the app opens or comes back to the front and the data is over 30 minutes old,
+// and every 30 minutes while it stays open. The server also syncs every 2 hours by itself.
+const STALE_MS = 30 * 60 * 1000;
+async function autoSync() {
+  if (!store.get('pw') || document.hidden) return;
+  if (state.lastSync === null) {
+    try { state.lastSync = (await api('/api/status')).lastSync; } catch { return; }
+    paintSync();
+  }
+  if (!state.lastSync || Date.now() - Date.parse(state.lastSync) > STALE_MS) syncNow({ quiet: true });
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) autoSync(); });
+setInterval(autoSync, 5 * 60 * 1000);
+setInterval(paintSync, 60 * 1000); // keep "5 min ago" current
 
 // ================= recurring =================
 async function renderRecurring() {
@@ -1322,7 +1358,7 @@ async function renderSettings() {
   document.getElementById('threshold').onchange = async (e) => { await api('/api/settings', { method: 'PUT', body: { largeTxThreshold: e.target.value } }); toast('Saved'); };
   document.getElementById('test-email').onclick = async () => { try { await api('/api/test-email', { method: 'POST' }); toast('Test email sent'); } catch (e) { toast(e.message); } };
   document.getElementById('weekly-now').onclick = async () => { try { await api('/api/send-summary', { method: 'POST', body: { kind: 'weekly' } }); toast('Summary sent'); } catch (e) { toast(e.message); } };
-  document.getElementById('sync').onclick = syncNow;
+  document.getElementById('sync').onclick = () => syncNow();
   document.getElementById('logout').onclick = () => { store.set('pw', null); renderLogin(); };
 }
 
@@ -1353,5 +1389,5 @@ async function route() {
 }
 
 window.addEventListener('hashchange', route);
-route();
+route().then(autoSync);
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => {});

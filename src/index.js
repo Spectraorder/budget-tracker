@@ -169,10 +169,15 @@ route('PATCH', '/api/accounts/:id', async (env, req, url, params) => {
 });
 
 // ---------- Sync ----------
+const lastSyncOf = async (env) => (await first(env.DB, 'SELECT MAX(last_sync) AS t FROM items'))?.t || null;
+
+// When the data was last pulled from the banks (every page's sidebar shows it)
+route('GET', '/api/status', async (env) => ({ lastSync: await lastSyncOf(env) }));
+
 route('POST', '/api/sync', async (env) => {
   const r = await syncAll(env, { maxPages: 3 });
   await checkAlerts(env, r.added).catch((e) => r.errors.push(`alerts: ${e.message}`));
-  return { ok: true, added: r.added.length, errors: r.errors };
+  return { ok: true, added: r.added.length, errors: r.errors, lastSync: await lastSyncOf(env) };
 });
 
 // One page at a time, used for the first (large) history import.

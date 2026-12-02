@@ -17,7 +17,7 @@ Everything runs on free tiers:
 - **Budgets:** monthly limit per category, with your 3-month average shown as a guide.
 - **Accounts:** balances, Fidelity holdings, connection status, a reconnect button, alert settings.
 - **Email:** at 80% and 100% of a budget, for large charges (default over $200), a Monday weekly summary, and an optional daily digest.
-- **Sync:** every 4 hours automatically, or with the Sync now button.
+- **Sync:** every 2 hours on the server, whenever you open the app and the data is over 30 minutes old, or with the Sync button.
 
 ## How it's built
 

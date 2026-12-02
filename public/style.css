@@ -103,6 +103,10 @@ aside#side { display: none; }
 .side-foot { margin-top: auto; padding: 0 2px; }
 .side-sync { display: flex; align-items: center; gap: 8px; color: var(--ink-3); font-size: 13px; padding: 8px; border-radius: 8px; width: 100%; }
 .side-sync:hover { background: var(--raised); color: var(--ink-2); }
+.side-sync.is-syncing { color: var(--ink-2); cursor: progress; }
+.side-sync.is-syncing .i { animation: spin 900ms linear infinite; }
+@keyframes spin { to { transform: rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .side-sync.is-syncing .i { animation: none; } }
 
 /* ---------- tab bar (iPhone) ---------- */
 #tabs {

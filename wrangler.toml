@@ -25,5 +25,5 @@ ALERT_EMAIL = "you@example.com"   # where alerts and summaries go
 #   RESEND_API_KEY                 - from resend.com (free) for email alerts
 
 [triggers]
-# Every 4 hours: sync + alerts.  13:00 UTC (8-9am Eastern): daily digest / Monday weekly summary.
-crons = ["0 */4 * * *", "0 13 * * *"]
+# Every 2 hours: sync + alerts.  13:00 UTC (8-9am Eastern): daily digest / Monday weekly summary.
+crons = ["0 */2 * * *", "0 13 * * *"]
