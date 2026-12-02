@@ -230,6 +230,25 @@ aside#side { display: none; }
 
 .date-label { font-size: 13px; line-height: 20px; color: var(--ink-3); font-weight: 500; padding: 20px 4px 8px; }
 .date-label:first-child { padding-top: 0; }
+/* Transaction row details: category chip and account chip */
+.tx-meta { display: flex; align-items: center; gap: 6px; margin-top: 4px; min-width: 0; overflow: hidden; font-size: 12px; line-height: 16px; color: var(--ink-3); white-space: nowrap; }
+.tx-date { flex: none; color: var(--ink-2); font-family: var(--mono); font-size: 11px; }
+.chip-cat {
+  flex: none; display: inline-flex; align-items: center; height: 20px; padding: 0 8px; border-radius: 6px; font-weight: 500;
+  color: color-mix(in srgb, var(--c) 70%, var(--ink)); background: color-mix(in srgb, var(--c) 16%, transparent);
+}
+.chip-acct {
+  display: inline-flex; align-items: center; gap: 6px; height: 20px; padding: 0 8px 0 6px; border-radius: 6px; min-width: 0;
+  color: var(--ink-2); background: var(--raised);
+}
+.chip-acct .mask { flex: none; font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
+/* Phones: the card color and last four digits are enough */
+@media (max-width: 480px) { .chip-acct .ellipsis { display: none; } }
+.mini-card { flex: none; width: 14px; height: 10px; border-radius: 2px; box-shadow: inset 0 0 0 0.5px rgba(255, 255, 255, 0.25); }
+.mini-card.gold { background: linear-gradient(135deg, #d9bd78, #a5853f); }
+.mini-card.red { background: linear-gradient(135deg, #c8332e, #a52420); }
+.mini-card.navy { background: linear-gradient(135deg, #3a5c9c, #1d3766); }
+.mini-card.graphite { background: linear-gradient(135deg, #5a5a5e, #333336); }
 .tag { font-size: 12px; line-height: 16px; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 6px; padding: 0 6px; margin-left: 8px; font-weight: 400; }
 .tag.neg { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 35%, transparent); }
 

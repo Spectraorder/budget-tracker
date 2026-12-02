@@ -411,10 +411,22 @@ function ring({ size = 168, stroke = 14, limit = 0, segments = [], track = 'var(
     <g transform="rotate(-90 ${c} ${c})"><circle r="${r}" cx="${c}" cy="${c}" fill="none" stroke="${track}" stroke-width="${stroke}"/>${arcs}</g></svg>`;
 }
 
+// "American Express Gold Card" -> "Amex Gold", "Adv SafeBalance Banking" -> "SafeBalance"
+const shortAccount = (name) => (name || 'Account').replace(/american express/i, 'Amex').replace(/^adv\s+/i, '')
+  .replace(/\s+(card|banking)$/i, '').trim();
+
+// Category as a tinted chip, the account as a tiny card in its Accounts-page color
+function txMeta(t, showDate) {
+  const c = catColor(t.category);
+  return `<span class="tx-meta">${showDate ? `<span class="tx-date">${esc(shortDay(t.date))}</span>` : ''}
+    <span class="chip-cat" style="--c:${c}">${esc(t.category)}</span>
+    <span class="chip-acct"><span class="mini-card ${cardStyle({ type: t.account_type }, t.account)}" aria-hidden="true"></span><span class="ellipsis">${esc(shortAccount(t.account))}</span><span class="mask">${esc(t.mask || '')}</span></span></span>`;
+}
+
 function txRow(t, { showDate = false } = {}) {
   return `<button class="row" data-id="${esc(t.id)}">${tile(t)}
     <span class="grow"><span class="title ellipsis" style="display:block">${esc(nice(t.merchant || t.name))}${t.pending ? '<span class="tag">pending</span>' : ''}</span>
-      <span class="meta ellipsis" style="display:block">${showDate ? `${esc(shortDay(t.date))} · ` : ''}${esc(t.category)} · ${esc(t.account)} ····${esc(t.mask)}</span></span>
+      ${txMeta(t, showDate)}</span>
     <span class="amount ${t.amount < 0 ? 'in' : ''}">${txAmt(t.amount)}</span></button>`;
 }
 
