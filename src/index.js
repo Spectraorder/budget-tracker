@@ -63,8 +63,9 @@ route('GET', '/api/recurring', (env) => recurring(env));
 const TX_SORTS = {
   recent: 't.date DESC, t.created_at DESC',
   oldest: 't.date ASC, t.created_at ASC',
-  high: 't.amount DESC, t.date DESC', // biggest charges first
-  low: 'CASE WHEN t.amount > 0 THEN 0 ELSE 1 END, t.amount ASC, t.date DESC', // smallest charges first, money in last
+  // by size whichever way the money went: a $3,000 paycheck ranks with a $3,000 charge
+  high: 'ABS(t.amount) DESC, t.date DESC',
+  low: 'ABS(t.amount) ASC, t.date DESC',
 };
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 
