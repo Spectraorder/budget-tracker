@@ -9,9 +9,10 @@ export const NON_SPEND = ['Income', 'Transfer'];
 
 // You set two budgets: Bills and Living. Every group and category inside gets an automatic
 // share of its budget, in proportion to what you usually spend there (3-month average).
+// Shown in this order everywhere: Living first, then Bills
 export const BUCKETS = [
-  { key: 'Bills', color: '#c9a24a', pace: false },  // paid on fixed dates, so no even-pace mark
   { key: 'Living', color: '#7c9cff', pace: true },
+  { key: 'Bills', color: '#c9a24a', pace: false },  // paid on fixed dates
 ];
 export const GROUPS = [
   { key: 'Bills & housing', bucket: 'Bills', color: '#c9a24a', cats: ['Housing', 'Bills & Utilities', 'Subscriptions', 'Loans'] },

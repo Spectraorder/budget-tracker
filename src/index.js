@@ -3,7 +3,7 @@ import { plaid } from './plaid.js';
 import { syncAll, syncItem, getItem } from './sync.js';
 import { overview, recurring, categoryAverages, netWorth, monthlyTotals } from './insights.js';
 import { checkAlerts, sendSummary, sendEmail, isMondayLocal } from './email.js';
-import { CATEGORIES, NON_SPEND, BUDGET_KEYS } from './categories.js';
+import { CATEGORIES, NON_SPEND, BUDGET_KEYS, BUCKETS, GROUPS } from './categories.js';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -42,6 +42,9 @@ route('GET', '/api/transactions', async (env, req, url) => {
   if (isDate(p.get('from'))) { where.push('t.date >= ?'); args.push(p.get('from')); }
   if (isDate(p.get('to'))) { where.push('t.date <= ?'); args.push(p.get('to')); }
   if (p.get('category')) { where.push('t.category = ?'); args.push(p.get('category')); }
+  // several categories at once, e.g. everything in the Living budget
+  const cats = (p.get('cats') || '').split(',').filter((c) => CATEGORIES.includes(c));
+  if (cats.length) { where.push(`t.category IN (${cats.map(() => '?').join(',')})`); args.push(...cats); }
   if (p.get('account')) { where.push('t.account_id = ?'); args.push(p.get('account')); }
   if (p.get('merchant')) { where.push('LOWER(t.merchant) = LOWER(?)'); args.push(p.get('merchant')); }
   if (p.get('q')) { where.push('(t.merchant LIKE ? OR t.name LIKE ?)'); args.push(`%${p.get('q')}%`, `%${p.get('q')}%`); }
@@ -95,6 +98,9 @@ route('PUT', '/api/merchant-logo', async (env, req) => {
 // ---------- Budgets ----------
 route('GET', '/api/budgets', async (env) => ({
   categories: CATEGORIES.filter((c) => !NON_SPEND.includes(c)),
+  // budgets and the groups inside them, so Activity can filter by "Living" or "Food"
+  buckets: BUCKETS.map((b) => ({ key: b.key, color: b.color, cats: GROUPS.filter((g) => g.bucket === b.key).flatMap((g) => g.cats) })),
+  groups: GROUPS.map((g) => ({ key: g.key, bucket: g.bucket, color: g.color, cats: g.cats })),
   // keys: 'bucket:Bills' and 'bucket:Living'; category limits are derived from these
   budgets: Object.fromEntries((await all(env.DB, 'SELECT category, monthly_limit FROM budgets')).map((b) => [b.category, b.monthly_limit])),
   averages: await categoryAverages(env),

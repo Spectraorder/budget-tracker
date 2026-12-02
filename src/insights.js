@@ -1,4 +1,4 @@
-import { all, localDate, monthOf, addMonths, daysInMonth, LOGO_SQL, PREFS_JOIN } from './db.js';
+import { all, first, localDate, monthOf, addMonths, daysInMonth, LOGO_SQL, PREFS_JOIN } from './db.js';
 import { NON_SPEND, GROUPS, BUCKETS, allocate } from './categories.js';
 
 // Spending = card/bank transactions on visible accounts, excluding income and transfers.
@@ -47,11 +47,9 @@ export async function overview(env, month) {
   const isCurrent = month === thisMonth;
   const dayNum = isCurrent ? Number(today.slice(8)) : daysInMonth(month);
 
-  const [byCat, budgets, income, prevToDate, cumulative, prevCumulative, merchants, nw, items] = await Promise.all([
+  const [byCat, budgets, prevToDate, cumulative, prevCumulative, merchants, nw, items] = await Promise.all([
     spendByCategory(db, `${month}-01`, `${month}-31`),
     all(db, 'SELECT category, monthly_limit FROM budgets WHERE monthly_limit > 0'),
-    all(db, `SELECT ROUND(-SUM(t.amount), 2) AS income FROM transactions t JOIN accounts a ON a.account_id=t.account_id
-             WHERE a.hidden=0 AND t.category='Income' AND t.date >= ? AND t.date <= ?`, `${month}-01`, `${month}-31`),
     spendByCategory(db, `${prev}-01`, `${prev}-${String(Math.min(dayNum, daysInMonth(prev))).padStart(2, '0')}`),
     dailySpend(db, month),
     dailySpend(db, prev),
@@ -63,6 +61,20 @@ export async function overview(env, month) {
     all(db, 'SELECT item_id, institution, kind, status, last_error, last_sync FROM items'),
   ]);
 
+  // Money in: this month's deposits by source, last month's total, and the 3-month average
+  const INCOME_WHERE = `a.hidden=0 AND a.type IN ('credit','depository') AND t.category='Income'`;
+  const [incomeSources, prevIncome, avgIncome] = await Promise.all([
+    all(db, `SELECT t.merchant, ROUND(-SUM(t.amount), 2) AS amount, COUNT(*) AS n, MAX(t.date) AS lastDate,
+               MAX(${LOGO_SQL}) AS logo, MAX(p.tile_color) AS tile_color, MAX(p.icon_url) AS icon, 'Income' AS category
+             FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
+             WHERE ${INCOME_WHERE} AND t.date >= ? AND t.date <= ?
+             GROUP BY t.merchant ORDER BY amount DESC`, `${month}-01`, `${month}-31`),
+    first(db, `SELECT ROUND(-SUM(t.amount), 2) AS v FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+               WHERE ${INCOME_WHERE} AND t.date >= ? AND t.date <= ?`, `${prev}-01`, `${prev}-31`),
+    first(db, `SELECT ROUND(-SUM(t.amount) / 3, 2) AS v FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+               WHERE ${INCOME_WHERE} AND t.date >= ? AND t.date <= ?`, `${addMonths(month, -3)}-01`, `${prev}-31`),
+  ]);
+
   const limits = Object.fromEntries(budgets.map((b) => [b.category, b.monthly_limit]));
   const categories = byCat.map((c) => ({ ...c }));
   const spent = round(byCat.reduce((s, c) => s + c.spent, 0));
@@ -70,9 +82,10 @@ export async function overview(env, month) {
   const { groups, buckets, totalBudget } = budgetModel(byCat, limits, averages);
   return {
     month, today, isCurrent, dayNum, daysInMonth: daysInMonth(month),
-    spent, totalBudget, groups, buckets, income: income[0]?.income || 0,
+    spent, totalBudget, groups, buckets, income: round(incomeSources.reduce((s, r) => s + r.amount, 0)),
     prevSpentToDate: round(prevToDate.reduce((s, c) => s + c.spent, 0)),
     categories, cumulative: isCurrent ? cumulative.slice(0, dayNum) : cumulative, prevCumulative,
+    incomeSources, prevIncome: prevIncome?.v || 0, avgIncome: avgIncome?.v || 0,
     topMerchants: merchants, netWorth: nw, items,
     lastSync: items.map((i) => i.last_sync).filter(Boolean).sort().pop() || null,
   };
