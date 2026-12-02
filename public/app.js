@@ -135,10 +135,10 @@ window.logoLoaded = (img) => {
   if (color && t?.classList.contains('logo')) { t.classList.add('bleed'); t.style.setProperty('--bleed', color); }
 };
 
-function tile(t, withDot = true) {
+function tile(t) {
   // Your own icon image for this merchant (e.g. the app icon), filling the whole tile
   if (t.icon) {
-    return `<div class="tile full"><img src="${esc(t.icon)}" alt="" loading="lazy" onerror="this.remove()">${withDot && t.category ? `<span class="cat-dot" style="background:${catColor(t.category)}"></span>` : ''}</div>`;
+    return `<div class="tile full"><img src="${esc(t.icon)}" alt="" loading="lazy" onerror="this.remove()"></div>`;
   }
   // A color you picked for this merchant: white category icon on a solid tile
   if (t.tile_color && /^#[0-9a-f]{6}$/i.test(t.tile_color)) {
@@ -149,7 +149,7 @@ function tile(t, withDot = true) {
   if (t.logo) {
     const src = logoSrc(t.logo);
     const known = BLEED.get(src);
-    return `<div class="tile logo${known ? ' bleed' : ''}"${known ? ` style="--bleed:${known}"` : ''}><img src="${esc(src)}" alt="" loading="lazy" onload="logoLoaded(this)" onerror="this.parentNode.classList.remove('logo');this.remove()">${withDot && t.category ? `<span class="cat-dot" style="background:${catColor(t.category)}"></span>` : ''}</div>`;
+    return `<div class="tile logo${known ? ' bleed' : ''}"${known ? ` style="--bleed:${known}"` : ''}><img src="${esc(src)}" alt="" loading="lazy" onload="logoLoaded(this)" onerror="this.parentNode.classList.remove('logo');this.remove()"></div>`;
   }
   if (t.category) {
     const c = catColor(t.category);
@@ -253,7 +253,7 @@ function niceMax(v) {
   return 10 * p;
 }
 
-/** The month chart: this month (ink) against last month (neutral) and the budget pace. */
+/** The month chart: this month (accent) against last month (neutral). */
 function drawSpendChart(el, ov, animate = false) {
   const W = Math.max(el.clientWidth, 280);
   const H = W < 560 ? 168 : 232;
@@ -261,8 +261,7 @@ function drawSpendChart(el, ov, animate = false) {
   const days = ov.daysInMonth;
   const cur = ov.cumulative;
   const prev = ov.prevCumulative.slice(0, days);
-  const budget = ov.totalBudget || 0;
-  const max = niceMax(Math.max(...cur, ...prev, budget, 50) * 1.05);
+  const max = niceMax(Math.max(...cur, ...prev, 50) * 1.05);
   const iw = W - pad.l - pad.r;
   const ih = H - pad.t - pad.b;
   const x = (i) => pad.l + (i / (days - 1)) * iw;
@@ -279,7 +278,6 @@ function drawSpendChart(el, ov, animate = false) {
   const mShort = monthName(ov.month, { month: 'short' });
   g += ticks.map((d, k) => `<text x="${x(d - 1)}" y="${H - 4}" text-anchor="${k === 0 ? 'start' : k === ticks.length - 1 ? 'end' : 'middle'}">${mShort} ${d}</text>`).join('');
 
-  if (budget) g += `<line x1="${x(0)}" y1="${y(0)}" x2="${x(days - 1)}" y2="${y(budget)}" stroke="var(--ink-3)" stroke-width="1.25" stroke-dasharray="3 4"/>`;
   if (prev.length) g += `<path d="${line(prev)}" fill="none" stroke="var(--ink-3)" stroke-opacity="0.55" stroke-width="1.5" stroke-linejoin="round"/>`;
   if (cur.length) {
     const last = cur.length - 1;
@@ -330,11 +328,9 @@ function drawSpendChart(el, ov, animate = false) {
     if (hasCur) { dCur.setAttribute('cx', hx); dCur.setAttribute('cy', y(cur[i])); }
     if (hasPrev) { dPrev.setAttribute('cx', hx); dPrev.setAttribute('cy', y(prev[i])); }
     hover.setAttribute('opacity', 1);
-    const paceVal = budget ? (budget * (i + 1)) / days : null;
     tip.innerHTML = `<div class="tip-date">${curName} ${i + 1}</div>
       ${hasCur ? `<div class="tip-row"><i style="background:var(--accent)"></i><span>Spent so far</span><b>${fmt(cur[i])}</b></div>` : `<div class="tip-row muted">Not reached yet</div>`}
-      ${hasPrev ? `<div class="tip-row"><i style="background:var(--ink-3)"></i><span>${prevName} ${i + 1}</span><b>${fmt(prev[i])}</b></div>` : ''}
-      ${paceVal != null ? `<div class="tip-row"><i class="dash"></i><span>Even pace</span><b>${fmt(paceVal)}</b></div>` : ''}`;
+      ${hasPrev ? `<div class="tip-row"><i style="background:var(--ink-3)"></i><span>${prevName} ${i + 1}</span><b>${fmt(prev[i])}</b></div>` : ''}`;
     tip.hidden = false;
     const left = (hx / W) * rect.width;
     const tw = tip.offsetWidth;
@@ -367,25 +363,20 @@ function countUp(root = $app) {
 /** A budget group row on the Overview: { key, color, spent, limit, cats } */
 function budgetRow(g, ov) {
   const pct = g.limit ? g.spent / g.limit : 0;
-  const pace = ov.isCurrent ? ov.dayNum / ov.daysInMonth : 1;
-  const cls = pct >= 1 ? 'over' : pct > pace + 0.05 ? 'ahead' : 'ok';
   const gdot = `<span class="dot" style="background:${g.color}"></span>`;
   if (!g.limit) {
     return `<a href="#/budgets">${gdot}<span class="grow">${esc(g.key)}<span class="meta" style="display:block">${esc(g.cats.map((c) => c.category).join(', '))}</span></span><span class="amount">${fmt(g.spent)}</span></a>`;
   }
-  const status = pct >= 1 ? `<span class="neg">${fmt(g.spent - g.limit)} over</span>`
-    : cls === 'ahead' ? `<span style="color:var(--warn)">${fmt(g.limit - g.spent)} left · ahead of pace</span>`
-      : `${fmt(g.limit - g.spent)} left`;
+  const status = pct >= 1 ? `<span class="neg">${fmt(g.spent - g.limit)} over</span>` : `${fmt(g.limit - g.spent)} left`;
   return `<a href="#/budgets" class="budget-row">
     <div class="top"><span class="name">${gdot}${esc(g.key)}</span>
       <span class="amount">${fmt(g.spent)} <span class="muted">/ ${fmt(g.limit)}</span></span></div>
-    ${splitBar(g, ov)}
+    ${splitBar(g)}
     <div class="under meta"><span>${status}</span><span>${Math.round(pct * 100)}%</span></div></a>`;
 }
 
-/** Bar split into each category's share, against the group's limit, with the pace mark */
-function splitBar(g, ov, thick = false) {
-  const pace = ov.isCurrent ? ov.dayNum / ov.daysInMonth : 1;
+/** Bar split into each category's share, against the group's limit */
+function splitBar(g, thick = false) {
   const denom = Math.max(g.limit || 0, g.spent, 1);
   const over = g.limit && g.spent > g.limit;
   let left = 0;
@@ -397,11 +388,11 @@ function splitBar(g, ov, thick = false) {
   }).join('');
   const limitMark = over ? `<span class="limit-mark" style="left:${(g.limit / denom) * 100}%"></span>` : '';
   return `<div class="split ${thick ? 'thick' : ''} ${over ? 'is-over' : ''}" role="img" aria-label="${esc(g.key)}: ${fmt(g.spent)} of ${fmt(g.limit || 0)}">
-    ${segs}${limitMark}${g.limit && ov.isCurrent ? `<span class="pace" style="left:${(pace * g.limit / denom) * 100}%"></span>` : ''}</div>`;
+    ${segs}${limitMark}</div>`;
 }
 
-/** Donut ring. segments: [{ value, color }]; limit sets a full circle; pace draws the even-pace tick. */
-function ring({ size = 168, stroke = 14, limit = 0, segments = [], pace = null, track = 'var(--raised)' }) {
+/** Donut ring. segments: [{ value, color }]; limit sets a full circle. */
+function ring({ size = 168, stroke = 14, limit = 0, segments = [], track = 'var(--raised)' }) {
   const c = size / 2;
   const r = (size - stroke) / 2;
   const C = 2 * Math.PI * r;
@@ -416,15 +407,8 @@ function ring({ size = 168, stroke = 14, limit = 0, segments = [], pace = null, 
     off += len;
     return arc;
   }).join('');
-  let tick = '';
-  if (pace != null && limit) {
-    const a = (pace * limit / denom) * 2 * Math.PI;
-    const r1 = r - stroke / 2 - 3;
-    const r2 = r + stroke / 2 + 3;
-    tick = `<line class="ring-pace" x1="${c + Math.cos(a) * r1}" y1="${c + Math.sin(a) * r1}" x2="${c + Math.cos(a) * r2}" y2="${c + Math.sin(a) * r2}"/>`;
-  }
   return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
-    <g transform="rotate(-90 ${c} ${c})"><circle r="${r}" cx="${c}" cy="${c}" fill="none" stroke="${track}" stroke-width="${stroke}"/>${arcs}${tick}</g></svg>`;
+    <g transform="rotate(-90 ${c} ${c})"><circle r="${r}" cx="${c}" cy="${c}" fill="none" stroke="${track}" stroke-width="${stroke}"/>${arcs}</g></svg>`;
 }
 
 function txRow(t, { showDate = false } = {}) {
@@ -492,14 +476,13 @@ async function renderOverview() {
           <div class="compare small">${ov.totalBudget ? `${fmt(ov.totalBudget)} budget · ` : ''}${compare}</div>
           <div class="chart" id="chart"></div>
           <div class="legend"><span><i style="background:var(--accent)"></i>${esc(monthName(ov.month, { month: 'long' }))}</span>
-            <span><i style="background:var(--ink-3);opacity:.55"></i>${esc(prevName)}</span>
-            ${ov.totalBudget ? '<span><i class="dash"></i>Budget pace</span>' : ''}</div>
+            <span><i style="background:var(--ink-3);opacity:.55"></i>${esc(prevName)}</span></div>
         </section>
 
         <section class="card">
           <div class="card-head"><h2>Budgets</h2><a href="#/budgets">${budgeted.length ? 'Edit' : 'Set up'}</a></div>
           ${budgeted.length ? `<div class="rows">${budgeted.map((c) => budgetRow(c, ov)).join('')}</div>`
-            : `<div class="card-foot small sec">Set a Bills budget and a Living budget, and every category gets a limit automatically. The thin mark on each bar shows where an even pace would put you today.</div>`}
+            : `<div class="card-foot small sec">Set a Bills budget and a Living budget, and every category gets a limit automatically.</div>`}
           ${other.length ? `<div class="card-head" style="padding-top:20px"><h2 class="sec">${budgeted.length ? 'Not budgeted' : 'Spending by group'}</h2></div>
             <div class="rows">${other.map((c) => budgetRow(c, ov)).join('')}</div>` : ''}
         </section>
@@ -524,7 +507,7 @@ async function renderOverview() {
         ${ov.topMerchants.length ? `<section class="card">
           <div class="card-head"><h2>Top merchants</h2></div>
           <div class="rows">${ov.topMerchants.map((m) => `
-            <a href="#/activity?merchant=${encodeURIComponent(m.merchant)}">${tile(m, false)}<span class="grow ellipsis">${esc(nice(m.merchant))}
+            <a href="#/activity?merchant=${encodeURIComponent(m.merchant)}">${tile(m)}<span class="grow ellipsis">${esc(nice(m.merchant))}
               <span class="meta" style="display:block">${m.n} purchase${m.n > 1 ? 's' : ''}</span></span><span class="amount">${fmt(m.spent)}</span></a>`).join('')}</div>
         </section>` : ''}
 
@@ -801,7 +784,7 @@ function editTx(t, cats, done) {
   let chosen = t.category;
   const name = nice(t.merchant || t.name);
   const s = openSheet(`
-    <div class="sheet-head">${tile(t, false)}<div class="grow"><div class="title ellipsis">${esc(name)}</div>
+    <div class="sheet-head">${tile(t)}<div class="grow"><div class="title ellipsis">${esc(name)}</div>
       <div class="meta">${esc(dayLabel(t.date))} · ${esc(t.account)} ····${esc(t.mask)}${t.pending ? ' · pending' : ''}</div></div>
       <div class="amount ${t.amount < 0 ? 'in' : ''}" style="font-size:17px">${txAmt(t.amount)}</div></div>
     ${t.name && t.name !== t.merchant ? `<div class="meta" style="margin-top:8px">${esc(t.name)}</div>` : ''}
@@ -833,7 +816,7 @@ function editTx(t, cats, done) {
       : iconChoice === 'auto' ? { ...base, logo: null, tile_color: null }
         : iconChoice === 'image' ? { ...base, icon: /^https:\/\//.test(imageUrl()) ? imageUrl() : null, logo: null, tile_color: null }
           : { ...base, logo: null, tile_color: iconChoice };
-    s.querySelector('.sheet-head .tile').outerHTML = tile({ ...look, category: chosen }, false);
+    s.querySelector('.sheet-head .tile').outerHTML = tile({ ...look, category: chosen });
     s.querySelectorAll('[data-icon]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.icon === iconChoice)));
     if (urlInput) urlInput.hidden = iconChoice !== 'image';
   };
@@ -866,21 +849,18 @@ async function renderBudgets() {
   const ov = await api('/api/overview');
   state.lastSync = ov.lastSync;
   renderNav('budgets');
-  const pace = ov.dayNum / ov.daysInMonth;
-  const pacePct = Math.round(pace * 100);
   const COVERS = { Bills: 'Rent, utilities, subscriptions, loans', Living: 'Food, shopping, getting around, fun and the rest' };
 
-  const statusOf = (s, lim, usePace) => (!lim ? 'none' : s >= lim ? 'over' : usePace && s / lim > pace + 0.05 ? 'ahead' : 'ok');
-  const words = (s, lim, usePace) => {
-    const st = statusOf(s, lim, usePace);
+  const statusOf = (s, lim) => (!lim ? 'none' : s >= lim ? 'over' : 'ok');
+  const words = (s, lim) => {
+    const st = statusOf(s, lim);
     if (st === 'over') return `<span class="status over">${fmt(s - lim)} over</span>`;
-    if (st === 'ahead') return `<span class="status ahead">${fmt(lim - s)} left · ahead of pace</span>`;
-    if (st === 'ok') return `<span class="status ok">${fmt(lim - s)} left · on track</span>`;
+    if (st === 'ok') return `<span class="status ok">${fmt(lim - s)} left</span>`;
     return '<span class="status sec">No budget set</span>';
   };
-  const catRow = (c, usePace) => {
+  const catRow = (c) => {
     const pct = c.limit ? c.spent / c.limit : 0;
-    const st = statusOf(c.spent, c.limit, usePace);
+    const st = statusOf(c.spent, c.limit);
     return `<li class="${c.spent || c.limit ? '' : 'zero'}">
       <div class="cat-line"><span class="dot" style="background:${catColor(c.category)}"></span><span class="grow">${esc(c.category)}</span>
         <span class="num">${fmt(c.spent)}</span>${c.limit ? `<span class="num of">/ ${fmt(c.limit)}</span>` : ''}</div>
@@ -888,17 +868,16 @@ async function renderBudgets() {
   };
 
   const bucketCard = (b) => {
-    const usePace = b.pace && ov.isCurrent;
     const gs = ov.groups.filter((g) => g.bucket === b.key);
     // Bills ring shows categories; Living ring shows groups
     const segments = b.key === 'Bills'
       ? gs.flatMap((g) => g.cats).filter((c) => c.spent > 0).map((c) => ({ value: c.spent, color: catColor(c.category) }))
       : gs.filter((g) => g.spent > 0).map((g) => ({ value: g.spent, color: g.color }));
-    const st = statusOf(b.spent, b.limit, usePace);
+    const st = statusOf(b.spent, b.limit);
     const left = (b.limit || 0) - b.spent;
     return `<section class="card bucket">
       <div class="hero-ring small-ring">
-        ${ring({ size: 168, stroke: 14, limit: b.limit || b.spent || 1, segments, pace: b.limit && usePace ? pace : null,
+        ${ring({ size: 168, stroke: 14, limit: b.limit || b.spent || 1, segments,
           track: st === 'over' ? 'color-mix(in srgb, var(--neg) 30%, var(--raised))' : 'var(--raised)' })}
         <div class="ring-center">
           ${b.limit ? `<div class="small sec">${left >= 0 ? 'Left' : 'Over'}</div>
@@ -911,31 +890,29 @@ async function renderBudgets() {
         <div class="bname"><span class="dot" style="background:${b.color}"></span>${esc(b.key)} budget</div>
         <div class="meta" style="margin:2px 0 8px">${COVERS[b.key]}</div>
         <div class="gcard-fig"><b class="num">${fmt(b.spent)}</b> <span class="sec">spent${b.limit ? ` of ${fmt(b.limit)}` : ' this month'}</span></div>
-        ${words(b.spent, b.limit, usePace)}
+        ${words(b.spent, b.limit)}
         <label class="limit-field" style="margin-top:16px"><span class="limit-label">Monthly budget</span>
           <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="bucket:${esc(b.key)}" inputmode="decimal" placeholder="${Math.round(b.average) || 0}" value="${b.limit || ''}" aria-label="${esc(b.key)} monthly budget in dollars"></span></label>
         <div class="meta" style="margin-top:8px">${b.average ? `Usually ${fmt(b.average)} a month · <button type="button" class="link-btn" data-use-avg="${esc(b.key)}" data-avg="${Math.ceil(b.average / 10) * 10}">use this</button>` : 'No spending in the last 3 months'}</div>
-        ${usePace && b.limit ? `<p class="pace-note"><span class="pace-key" aria-hidden="true"></span>Even pace: ${pacePct}% of the month has passed</p>` : ''}
-        ${!b.pace ? '<p class="meta" style="margin:8px 0 0">Bills land on fixed dates, so there is no pace mark here</p>' : ''}
       </div>
     </section>`;
   };
 
-  const groupCard = (g, usePace) => {
-    const st = statusOf(g.spent, g.limit, usePace);
+  const groupCard = (g) => {
+    const st = statusOf(g.spent, g.limit);
     const pct = g.limit ? Math.round((g.spent / g.limit) * 100) : null;
     return `<section class="card gcard">
       <div class="gcard-top">
-        <div class="gring">${ring({ size: 64, stroke: 7, limit: g.limit || g.spent || 1, segments: [{ value: g.spent, color: st === 'over' ? 'var(--neg)' : g.color }], pace: g.limit && usePace ? pace : null })}
+        <div class="gring">${ring({ size: 64, stroke: 7, limit: g.limit || g.spent || 1, segments: [{ value: g.spent, color: st === 'over' ? 'var(--neg)' : g.color }] })}
           <span class="gring-label num">${pct != null ? `${pct}%` : '—'}</span></div>
         <div class="grow">
           <div class="bname">${esc(g.key)}</div>
           <div class="gcard-fig"><b class="num">${fmt(g.spent)}</b>${g.limit ? ` <span class="sec">of ${fmt(g.limit)}</span>` : ' <span class="sec">spent</span>'}</div>
-          ${words(g.spent, g.limit, usePace)}
+          ${words(g.spent, g.limit)}
         </div>
       </div>
-      ${splitBar(g, { ...ov, isCurrent: usePace }, true)}
-      <ul class="cat-list">${g.cats.map((c) => catRow(c, usePace)).join('')}</ul>
+      ${splitBar(g, true)}
+      <ul class="cat-list">${g.cats.map((c) => catRow(c)).join('')}</ul>
     </section>`;
   };
 
@@ -950,9 +927,9 @@ async function renderBudgets() {
       : 'Set your Bills and Living budgets above. Every category below then gets its own limit automatically, based on what you usually spend.'}</span></p>
 
     <h2 class="section-title">Bills</h2>
-    <div class="gcards">${bills.map((g) => groupCard(g, false)).join('')}</div>
+    <div class="gcards">${bills.map((g) => groupCard(g)).join('')}</div>
     <h2 class="section-title">Living</h2>
-    <div class="gcards">${living.map((g) => groupCard(g, ov.isCurrent)).join('')}</div>
+    <div class="gcards">${living.map((g) => groupCard(g)).join('')}</div>
 
     <div class="sticky-save" id="savebar" hidden><span class="small sec">Unsaved changes</span>
       <button class="btn secondary" id="discard">Discard</button><button class="btn" id="save">Save</button></div>`;

@@ -213,7 +213,7 @@ aside#side { display: none; }
 .tile.logo { background: #ffffff; }
 /* Full-bleed icons (app-icon style images) fill the tile; scaling crops their own rounded corners */
 .tile.full, .tile.logo.bleed { background: var(--bleed, var(--raised)); }
-.tile.full img, .tile.logo.bleed img { transform: scale(1.12); }
+.tile.logo.bleed img { transform: scale(1.12); }
 .icon-url { width: 100%; margin-top: 12px; font-family: var(--mono); font-size: 13px; }
 .tile.solid { color: #ffffff; }
 .tile.solid .i { width: 18px; height: 18px; stroke-width: 1.75; }
@@ -226,7 +226,6 @@ aside#side { display: none; }
 .swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
 .swatch.auto { background: var(--raised); color: var(--ink-2); font-size: 12px; width: auto; padding: 0 10px; }
 .tile.cat .i { width: 18px; height: 18px; }
-.tile .cat-dot { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px var(--card); }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
 
 .date-label { font-size: 13px; line-height: 20px; color: var(--ink-3); font-weight: 500; padding: 20px 4px 8px; }
@@ -234,20 +233,16 @@ aside#side { display: none; }
 .tag { font-size: 12px; line-height: 16px; color: var(--ink-3); border: 1px solid var(--line-2); border-radius: 6px; padding: 0 6px; margin-left: 8px; font-weight: 400; }
 .tag.neg { color: var(--neg); border-color: color-mix(in srgb, var(--neg) 35%, transparent); }
 
-/* ---------- budget bar with pace tick (signature) ---------- */
+/* ---------- budget bar ---------- */
 .bar { position: relative; height: 6px; border-radius: 3px; background: var(--raised); margin-top: 8px; }
 .bar > .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 3px; background: var(--ink-3); }
 .bar.ahead > .fill { background: var(--warn); }
 .bar.over > .fill { background: var(--neg); }
 .bar.ok > .fill { background: var(--accent); }
-.bar > .pace { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); opacity: 0.55; }
 /* Budgets page: larger type, status in words, labeled $ fields */
 .bar.thick { height: 10px; border-radius: 5px; }
 .bar.thick > .fill { border-radius: 5px; }
-.bar.thick > .pace { top: -4px; bottom: -4px; width: 3px; margin-left: -1.5px; opacity: 0.8; }
 .budget-summary .compare { font-size: 15px; }
-.pace-note { display: flex; align-items: flex-start; gap: 8px; margin: 12px 0 0; font-size: 13px; line-height: 20px; color: var(--ink-2); }
-.pace-key { width: 3px; height: 16px; border-radius: 1px; background: var(--ink); opacity: 0.8; flex: none; margin-top: 2px; }
 .bcards > .bcard { padding: 16px 20px; border-top: 1px solid var(--line); }
 .bcards > .bcard:first-child { border-top: 0; }
 .bcard-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
@@ -284,14 +279,11 @@ aside#side { display: none; }
 .split .seg + .seg { box-shadow: -1.5px 0 0 var(--card); }
 .split.is-over { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--neg) 60%, transparent); }
 .split .limit-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--neg); border-radius: 1px; }
-.split .pace { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); opacity: 0.7; animation: fade 300ms var(--ease) 600ms both; }
-.split.thick .pace { width: 3px; margin-left: -1.5px; opacity: 0.85; }
 
 /* ---------- rings ---------- */
 .ring { display: block; overflow: visible; }
 .ring-seg { animation: ring-in 900ms var(--ease) 100ms both; }
 @keyframes ring-in { from { stroke-dasharray: 0 var(--C); } }
-.ring-pace { stroke: var(--ink); stroke-width: 3; stroke-linecap: round; opacity: 0.85; animation: fade 300ms var(--ease) 700ms both; }
 
 .budget-hero { display: grid; gap: 24px; padding: 24px 20px; grid-template-columns: minmax(0, 1fr); justify-items: center; margin-bottom: 8px; }
 @media (min-width: 700px) { .budget-hero { grid-template-columns: auto minmax(0, 1fr); justify-items: stretch; align-items: center; gap: 40px; padding: 28px 32px; } }
@@ -541,9 +533,8 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 #app.enter .grid > .stack > *:nth-child(3) { animation-delay: 120ms; }
 #app.enter .grid > .stack > *:nth-child(n+4) { animation-delay: 160ms; }
 #app.enter .grid > .stack:nth-child(2) > * { animation-delay: 100ms; }
-/* budget bars fill from the left, pace tick fades in after */
+/* budget bars fill from the left */
 .bar > .fill { transform-origin: left center; animation: grow 700ms var(--ease) 150ms both; }
-.bar > .pace { animation: fade 300ms var(--ease) 600ms both; }
 /* this month's line draws in */
 .chart .draw { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw 1000ms var(--ease) 150ms forwards; }
 .chart .area, .chart .end { animation: fade 400ms var(--ease) 800ms both; }
