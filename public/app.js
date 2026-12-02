@@ -234,6 +234,53 @@ function drawSpendChart(el, ov, animate = false) {
     path.style.setProperty('--len', Math.ceil(path.getTotalLength()) + 1);
     path.classList.add('draw');
   }
+
+  // ---- hover / touch: show the running total on any day ----
+  const svg = el.querySelector('svg');
+  const NS = 'http://www.w3.org/2000/svg';
+  const mk = (tag, attrs) => { const n = document.createElementNS(NS, tag); for (const k in attrs) n.setAttribute(k, attrs[k]); return n; };
+  const hover = mk('g', { class: 'hover', opacity: 0 });
+  const guide = mk('line', { y1: pad.t, y2: y(0), stroke: 'var(--ink)', 'stroke-opacity': 0.35, 'stroke-width': 1 });
+  const dPrev = mk('circle', { r: 3.5, fill: 'var(--card)', stroke: 'var(--ink-3)', 'stroke-width': 2 });
+  const dCur = mk('circle', { r: 4.5, fill: 'var(--accent)', stroke: 'var(--card)', 'stroke-width': 2 });
+  hover.append(guide, dPrev, dCur);
+  svg.append(hover);
+  const tip = document.createElement('div');
+  tip.className = 'chart-tip';
+  tip.hidden = true;
+  el.append(tip);
+
+  const prevMonth = shiftMonth(ov.month, -1);
+  const curName = monthName(ov.month, { month: 'short' });
+  const prevName = monthName(prevMonth, { month: 'short' });
+  const show = (clientX) => {
+    const rect = svg.getBoundingClientRect();
+    const px = ((clientX - rect.left) / rect.width) * W;
+    const i = Math.max(0, Math.min(days - 1, Math.round(((px - pad.l) / iw) * (days - 1))));
+    const hx = x(i);
+    guide.setAttribute('x1', hx); guide.setAttribute('x2', hx);
+    const hasCur = i < cur.length;
+    const hasPrev = i < prev.length;
+    dCur.style.display = hasCur ? '' : 'none';
+    dPrev.style.display = hasPrev ? '' : 'none';
+    if (hasCur) { dCur.setAttribute('cx', hx); dCur.setAttribute('cy', y(cur[i])); }
+    if (hasPrev) { dPrev.setAttribute('cx', hx); dPrev.setAttribute('cy', y(prev[i])); }
+    hover.setAttribute('opacity', 1);
+    const paceVal = budget ? (budget * (i + 1)) / days : null;
+    tip.innerHTML = `<div class="tip-date">${curName} ${i + 1}</div>
+      ${hasCur ? `<div class="tip-row"><i style="background:var(--accent)"></i><span>Spent so far</span><b>${fmt(cur[i])}</b></div>` : `<div class="tip-row muted">Not reached yet</div>`}
+      ${hasPrev ? `<div class="tip-row"><i style="background:var(--ink-3)"></i><span>${prevName} ${i + 1}</span><b>${fmt(prev[i])}</b></div>` : ''}
+      ${paceVal != null ? `<div class="tip-row"><i class="dash"></i><span>Even pace</span><b>${fmt(paceVal)}</b></div>` : ''}`;
+    tip.hidden = false;
+    const left = (hx / W) * rect.width;
+    const tw = tip.offsetWidth;
+    tip.style.left = `${Math.max(0, Math.min(rect.width - tw, left - tw / 2))}px`;
+  };
+  const hide = () => { hover.setAttribute('opacity', 0); tip.hidden = true; };
+  svg.addEventListener('pointermove', (e) => show(e.clientX));
+  svg.addEventListener('pointerdown', (e) => show(e.clientX));
+  svg.addEventListener('pointerleave', hide);
+  svg.style.touchAction = 'pan-y';
 }
 
 // Figures count up to their value (skipped when the user prefers less motion)
@@ -482,6 +529,8 @@ function editTx(t, cats, done) {
     <div class="cat-grid">${cats.map((c) => `<button type="button" data-c="${esc(c)}" class="${c === t.category ? 'on' : ''}">${dot(c)}<span class="ellipsis">${esc(c)}</span></button>`).join('')}</div>
     <label class="check-row"><span class="grow">Use for every purchase from ${esc(name)}</span>
       <span class="switch"><input type="checkbox" id="always" ${t.merchant ? 'checked' : ''}><span></span></span></label>
+    ${t.has_logo && t.merchant ? `<label class="check-row" style="margin-top:-8px"><span class="grow">Show ${esc(name)} logo<span class="meta" style="display:block">Off shows the category icon instead</span></span>
+      <span class="switch"><input type="checkbox" id="showlogo" ${t.logo_hidden ? '' : 'checked'}><span></span></span></label>` : ''}
     <div style="display:flex;gap:8px"><button class="btn secondary" id="cancel" style="flex:1">Cancel</button><button class="btn" id="save" style="flex:2">Save</button></div>`);
   s.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => {
     chosen = b.dataset.c; s.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x === b));
@@ -489,6 +538,10 @@ function editTx(t, cats, done) {
   s.querySelector('#cancel').onclick = closeSheet;
   s.querySelector('#save').onclick = async () => {
     try {
+      const logoBox = s.querySelector('#showlogo');
+      if (logoBox && logoBox.checked === Boolean(t.logo_hidden)) {
+        await api('/api/merchant-logo', { method: 'PUT', body: { merchant: t.merchant, hide: !logoBox.checked } });
+      }
       const r = await api(`/api/transactions/${encodeURIComponent(t.id)}`, { method: 'PATCH', body: { category: chosen, applyToMerchant: s.querySelector('#always').checked } });
       closeSheet(); toast(r.updated > 1 ? `Updated ${r.updated} transactions` : 'Saved'); done();
     } catch (e) { toast(e.message); }
@@ -501,42 +554,76 @@ async function renderBudgets() {
   const [{ categories, budgets, averages }, ov] = await Promise.all([api('/api/budgets'), api('/api/overview')]);
   const spent = Object.fromEntries(ov.categories.map((c) => [c.category, c.spent]));
   const pace = ov.dayNum / ov.daysInMonth;
-  // Categories you actually spend in first
-  const ordered = [...categories].sort((a, b) => (budgets[b] ? 1 : 0) - (budgets[a] ? 1 : 0) || (averages[b] || 0) - (averages[a] || 0));
+  const pacePct = Math.round(pace * 100);
+  const byAvg = (a, b) => (averages[b] || 0) - (averages[a] || 0) || (spent[b] || 0) - (spent[a] || 0);
+  const mine = categories.filter((c) => budgets[c] > 0).sort(byAvg);
+  const rest = categories.filter((c) => !(budgets[c] > 0)).sort(byAvg);
 
-  const row = (c) => {
-    const lim = budgets[c] || 0;
+  const totalBudget = mine.reduce((s, c) => s + budgets[c], 0);
+  const totalSpent = mine.reduce((s, c) => s + (spent[c] || 0), 0);
+  const left = totalBudget - totalSpent;
+  const totalPct = totalBudget ? totalSpent / totalBudget : 0;
+  const statusOf = (pct) => (pct >= 1 ? 'over' : pct > pace + 0.05 ? 'ahead' : 'ok');
+
+  const limitField = (c, value, label) => `<label class="limit-field"><span class="limit-label">${label}</span>
+      <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="${esc(c)}" inputmode="decimal" placeholder="0" value="${value || ''}" aria-label="${esc(c)} monthly limit in dollars"></span></label>`;
+
+  const budgetCard = (c) => {
+    const lim = budgets[c];
     const s = spent[c] || 0;
-    const pct = lim ? s / lim : 0;
-    const cls = pct >= 1 ? 'over' : pct > pace + 0.05 ? 'ahead' : 'ok';
-    return `<div class="budget-row">
-      <div class="top" style="align-items:center"><span class="name">${dot(c)}${esc(c)}</span>
-        <input class="money-input" data-b="${esc(c)}" inputmode="decimal" placeholder="No limit" value="${lim || ''}" aria-label="${esc(c)} monthly limit"></div>
-      ${lim ? `<div class="bar ${cls}"><span class="fill" style="width:${Math.min(pct, 1) * 100}%"></span><span class="pace" style="left:${pace * 100}%"></span></div>` : ''}
-      <div class="under meta"><span>${fmt(s)} spent this month</span><span>${averages[c] ? `avg ${fmt(averages[c])}` : 'no recent spending'}</span></div></div>`;
+    const pct = s / lim;
+    const st = statusOf(pct);
+    const status = st === 'over' ? `<span class="status over">${fmt(s - lim)} over</span>`
+      : st === 'ahead' ? `<span class="status ahead">${fmt(lim - s)} left · ahead of pace</span>`
+        : `<span class="status ok">${fmt(lim - s)} left</span>`;
+    return `<div class="bcard">
+      <div class="bcard-top"><span class="bname">${dot(c)}${esc(c)}</span>${status}</div>
+      <div class="bar thick ${st}" role="img" aria-label="${Math.round(pct * 100)}% of budget used, ${pacePct}% of the month gone">
+        <span class="fill" style="width:${Math.min(pct, 1) * 100}%"></span><span class="pace" style="left:${pace * 100}%"></span></div>
+      <div class="bcard-bottom"><span class="sec"><b class="num">${fmt(s)}</b> of ${fmt(lim)} spent</span>${limitField(c, lim, 'Limit')}</div>
+    </div>`;
   };
 
-  $app.innerHTML = `${pageHead('Budgets', { sub: `${esc(monthName(ov.month))} · day ${ov.dayNum} of ${ov.daysInMonth}` })}
-    <div class="stats fade-in">
-      <div class="card stat"><div class="small sec">Budgeted</div><div class="figure" id="total">${fmt(0)}</div></div>
-      <div class="card stat"><div class="small sec">Spent this month</div><div class="figure" data-count="${ov.spent}">${fmt(ov.spent)}</div></div>
-    </div>
-    <section class="card"><div class="rows">${ordered.map(row).join('')}</div></section>
-    <div class="sticky-save"><button class="btn secondary" id="suggest">Fill from 3-month averages</button><button class="btn" id="save" style="flex:1;max-width:240px">Save budgets</button></div>`;
+  const restRow = (c) => `<div class="bcard compact">
+      <div class="bcard-top"><span class="bname">${dot(c)}${esc(c)}</span>${limitField(c, '', 'Add limit')}</div>
+      <div class="sec small">${averages[c] ? `Usually <b class="num">${fmt(averages[c])}</b> a month` : 'No spending in the last 3 months'}${spent[c] ? ` · <b class="num">${fmt(spent[c])}</b> so far this month` : ''}</div>
+    </div>`;
 
-  const totalEl = document.getElementById('total');
-  const recalc = () => (totalEl.textContent = fmt([...$app.querySelectorAll('input[data-b]')].reduce((s, i) => s + (Number(i.value) || 0), 0)));
-  $app.querySelectorAll('input[data-b]').forEach((i) => (i.oninput = recalc));
-  recalc();
-  document.getElementById('suggest').onclick = () => {
+  $app.innerHTML = `${pageHead('Budgets', { sub: `${esc(monthName(ov.month))} · day ${ov.dayNum} of ${ov.daysInMonth}` })}
+    <section class="card hero budget-summary">
+      ${mine.length ? `
+        <div class="label">Left to spend this month</div>
+        <div class="figure ${left < 0 ? 'neg' : ''}" data-count="${left}">${fmt(left)}</div>
+        <div class="compare">${fmt(totalSpent)} spent of ${fmt(totalBudget)} budgeted${statusOf(totalPct) === 'over' ? ' · <span class="status over">over budget</span>' : statusOf(totalPct) === 'ahead' ? ' · <span class="status ahead">ahead of pace</span>' : ' · on track'}</div>
+        <div class="bar thick ${statusOf(totalPct)}" style="margin-top:16px"><span class="fill" style="width:${Math.min(totalPct, 1) * 100}%"></span><span class="pace" style="left:${pace * 100}%"></span></div>
+        <p class="pace-note"><span class="pace-key" aria-hidden="true"></span>The mark shows an even pace: ${pacePct}% of the month has passed, so ${pacePct}% of a budget spent is on track</p>`
+      : `<div class="label">No budgets yet</div>
+        <p class="sec" style="margin:8px 0 0">Add a monthly limit to any category below. You'll see how much is left, and get an email at 80% and when you go over.</p>`}
+      ${rest.some((c) => averages[c] >= 10) ? `<button class="btn secondary" id="suggest" style="margin-top:16px">Fill empty limits from my averages</button>` : ''}
+    </section>
+
+    ${mine.length ? `<h2 class="section-title">Your budgets</h2><section class="card bcards">${mine.map(budgetCard).join('')}</section>` : ''}
+    <h2 class="section-title">${mine.length ? 'Not budgeted' : 'Categories'}</h2>
+    <section class="card bcards">${rest.map(restRow).join('')}</section>
+
+    <div class="sticky-save" id="savebar" hidden><span class="small sec">Unsaved changes</span>
+      <button class="btn secondary" id="discard">Discard</button><button class="btn" id="save">Save</button></div>`;
+
+  const bar = document.getElementById('savebar');
+  const markDirty = () => { if (bar.hidden) { bar.hidden = false; bar.classList.add('fade-in'); } };
+  $app.querySelectorAll('input[data-b]').forEach((i) => (i.oninput = markDirty));
+  document.getElementById('discard').onclick = () => route();
+  const suggest = document.getElementById('suggest');
+  if (suggest) suggest.onclick = () => {
     let n = 0;
     $app.querySelectorAll('input[data-b]').forEach((i) => { if (!i.value && averages[i.dataset.b] >= 10) { i.value = Math.ceil(averages[i.dataset.b] / 10) * 10; n++; } });
-    recalc(); toast(n ? `Filled ${n} from your averages` : 'Nothing to fill');
+    if (n) markDirty();
+    toast(n ? `Filled ${n} limits · Save to keep them` : 'Nothing to fill');
   };
   document.getElementById('save').onclick = async () => {
     const body = {};
     $app.querySelectorAll('input[data-b]').forEach((i) => (body[i.dataset.b] = i.value ? Number(i.value) : 0));
-    try { await api('/api/budgets', { method: 'PUT', body }); toast('Budgets saved'); renderBudgets(); } catch (e) { toast(e.message); }
+    try { await api('/api/budgets', { method: 'PUT', body }); toast('Budgets saved'); route(); } catch (e) { toast(e.message); }
   };
 }
 

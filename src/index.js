@@ -1,4 +1,4 @@
-import { ensureSchema, all, first, getSettings, DEFAULT_SETTINGS, nowIso, batchChunks, localDate } from './db.js';
+import { ensureSchema, all, first, getSettings, DEFAULT_SETTINGS, nowIso, batchChunks, localDate, LOGO_SQL, PREFS_JOIN } from './db.js';
 import { plaid } from './plaid.js';
 import { syncAll, syncItem, getItem } from './sync.js';
 import { overview, recurring, categoryAverages, netWorth } from './insights.js';
@@ -37,9 +37,10 @@ route('GET', '/api/transactions', async (env, req, url) => {
   const limit = Math.min(Number(p.get('limit')) || 100, 500);
   const offset = Number(p.get('offset')) || 0;
   const rows = await all(env.DB,
-    `SELECT t.id, t.date, t.name, t.merchant, t.amount, t.category, t.pending, t.logo, t.user_category,
+    `SELECT t.id, t.date, t.name, t.merchant, t.amount, t.category, t.pending, ${LOGO_SQL} AS logo, t.user_category,
+            t.logo IS NOT NULL AS has_logo, COALESCE(p.hide_logo, 0) AS logo_hidden,
             a.name AS account, a.mask, a.type AS account_type
-     FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+     FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
      WHERE ${where.join(' AND ')} AND a.hidden=0 ORDER BY t.date DESC, t.created_at DESC LIMIT ? OFFSET ?`,
     ...args, limit + 1, offset);
   return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
@@ -59,6 +60,15 @@ route('PATCH', '/api/transactions/:id', async (env, req, url, params) => {
   }
   await env.DB.batch(stmts);
   return { ok: true, updated };
+});
+
+// Show or hide Plaid's logo for a merchant (the category icon is shown instead)
+route('PUT', '/api/merchant-logo', async (env, req) => {
+  const { merchant, hide } = await req.json();
+  if (!merchant) return json({ error: 'merchant is required' }, 400);
+  await env.DB.prepare('INSERT INTO merchant_prefs (merchant, hide_logo) VALUES (?, ?) ON CONFLICT(merchant) DO UPDATE SET hide_logo=excluded.hide_logo')
+    .bind(merchant, hide ? 1 : 0).run();
+  return { ok: true };
 });
 
 // ---------- Budgets ----------

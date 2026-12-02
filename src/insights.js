@@ -1,4 +1,4 @@
-import { all, localDate, monthOf, addMonths, daysInMonth } from './db.js';
+import { all, localDate, monthOf, addMonths, daysInMonth, LOGO_SQL, PREFS_JOIN } from './db.js';
 import { NON_SPEND } from './categories.js';
 
 // Spending = card/bank transactions on visible accounts, excluding income and transfers.
@@ -55,8 +55,8 @@ export async function overview(env, month) {
     spendByCategory(db, `${prev}-01`, `${prev}-${String(Math.min(dayNum, daysInMonth(prev))).padStart(2, '0')}`),
     dailySpend(db, month),
     dailySpend(db, prev),
-    all(db, `SELECT t.merchant, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n, MAX(t.logo) AS logo, MAX(t.category) AS category
-             FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+    all(db, `SELECT t.merchant, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n, MAX(${LOGO_SQL}) AS logo, MAX(t.category) AS category
+             FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
              WHERE ${SPEND_WHERE} AND t.date >= ? AND t.date <= ?
              GROUP BY t.merchant ORDER BY spent DESC LIMIT 5`, ...NON_SPEND, `${month}-01`, `${month}-31`),
     netWorth(db),
@@ -93,7 +93,7 @@ export async function recurring(env) {
   const db = env.DB;
   const since = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
   const rows = await all(db,
-    `SELECT t.merchant, t.date, t.amount, t.category, t.logo FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+    `SELECT t.merchant, t.date, t.amount, t.category, ${LOGO_SQL} AS logo FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
      WHERE a.type IN ('credit','depository') AND t.amount > 0 AND t.pending=0
        AND t.category NOT IN ('Transfer','Income') AND t.date >= ? ORDER BY t.date`, since);
 
