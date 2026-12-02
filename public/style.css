@@ -169,13 +169,22 @@ aside#side { display: none; }
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--tint) 7%, transparent), transparent 120px),
     var(--card);
-  box-shadow: var(--shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 16%, var(--line));
-  transition: box-shadow 220ms var(--ease), background-color 220ms var(--ease);
+  box-shadow: var(--shadow);
 }
-.card:hover { box-shadow: var(--shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 30%, var(--line)); }
-/* Border light that follows the mouse: a 1px ring lit around the cursor (--mx/--my set from app.js) */
+/* The border is its own layer above the content, so a highlighted row inside can't cover it */
+.card::before {
+  content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none; z-index: 2;
+  box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 16%, var(--line));
+  transition: box-shadow 220ms var(--ease);
+}
+.card:hover::before { box-shadow: inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 30%, var(--line)); }
+/* Row highlights follow the card's rounded corners */
+.card > .rows:last-child > :last-child { border-radius: 0 0 16px 16px; }
+.card > .rows:first-child > :first-child { border-radius: 16px 16px 0 0; }
+.card > .rows:only-child > :only-child { border-radius: 16px; }
+/* Border light that follows the mouse: a ring lit around the cursor (--mx/--my set from app.js) */
 .card::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 2px; pointer-events: none;
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 2px; pointer-events: none; z-index: 3;
   background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--tint) 95%, white 5%), transparent 70%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude;
