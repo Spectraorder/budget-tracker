@@ -169,13 +169,13 @@ aside#side { display: none; }
   background:
     linear-gradient(180deg, color-mix(in srgb, var(--tint) 7%, transparent), transparent 120px),
     var(--card);
-  box-shadow: var(--shadow), inset 0 0 0 1px color-mix(in srgb, var(--tint) 16%, var(--line));
+  box-shadow: var(--shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 16%, var(--line));
   transition: box-shadow 220ms var(--ease), background-color 220ms var(--ease);
 }
-.card:hover { box-shadow: var(--shadow), inset 0 0 0 1px color-mix(in srgb, var(--tint) 30%, var(--line)); }
+.card:hover { box-shadow: var(--shadow), inset 0 0 0 1.5px color-mix(in srgb, var(--tint) 30%, var(--line)); }
 /* Border light that follows the mouse: a 1px ring lit around the cursor (--mx/--my set from app.js) */
 .card::after {
-  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 1.5px; pointer-events: none;
+  content: ""; position: absolute; inset: 0; border-radius: inherit; padding: 2px; pointer-events: none;
   background: radial-gradient(220px circle at var(--mx, 50%) var(--my, 0%), color-mix(in srgb, var(--tint) 95%, white 5%), transparent 70%);
   -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
   -webkit-mask-composite: xor; mask-composite: exclude;
@@ -611,6 +611,36 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .notice { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 16px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--neg) 35%, transparent); }
 .notice .i { color: var(--neg); }
 .notice .grow { flex: 1; min-width: 0; }
+/* ---------- Investments ---------- */
+.inv-hero { padding: 20px; }
+.inv-hero .figure { font-family: var(--mono); font-size: 40px; line-height: 44px; font-weight: 500; margin: 4px 0 16px; font-variant-numeric: tabular-nums; }
+.inv-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.inv-facts b { font-family: var(--mono); font-size: 17px; line-height: 24px; font-weight: 500; }
+.inv-habit { display: flex; align-items: center; gap: 6px; margin-top: 16px; }
+.inv-habit .i { width: 16px; height: 16px; }
+.alloc { display: flex; height: 10px; border-radius: 5px; overflow: hidden; background: var(--raised); margin-top: 16px; }
+.alloc span + span { box-shadow: -1.5px 0 0 var(--card); }
+.alloc-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.alloc-key span { display: inline-flex; align-items: center; gap: 6px; }
+.alloc-key i, .key-sq { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+.inv-chart { padding: 8px 20px 4px; }
+.inv-chart svg { display: block; overflow: visible; max-width: 100%; height: auto; }
+.inv-chart text { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
+.inv-chart text.v { fill: var(--ink-2); }
+.tick-tile {
+  width: 36px; height: 36px; border-radius: 10px; flex: none; display: grid; place-items: center;
+  font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.02em;
+  color: var(--c); background: color-mix(in srgb, var(--c) 16%, var(--card));
+}
+.inv-val { display: grid; justify-items: end; gap: 2px; }
+.inv-kind { flex: none; min-width: 76px; height: 22px; display: inline-grid; place-items: center; border-radius: 6px; padding: 0 8px; font-size: 12px; font-weight: 500; color: var(--ink-2); background: var(--raised); }
+.inv-kind.pos { color: var(--pos); background: color-mix(in srgb, var(--pos) 14%, transparent); }
+.inv-kind.neg { color: var(--neg); background: color-mix(in srgb, var(--neg) 14%, transparent); }
+@media (max-width: 480px) {
+  .inv-hero .figure { font-size: 32px; line-height: 38px; }
+  .inv-facts b { font-size: 15px; }
+}
+
 /* ---------- Activity summary ---------- */
 .act-sum { padding: 20px; margin-bottom: 20px; }
 .act-sum[hidden] { display: none; }

@@ -28,6 +28,44 @@ async function saveHoldings(env, item) {
       .bind(x.account_id, x.security_id, s.ticker_symbol || null, s.name || null, x.quantity ?? null, x.institution_value ?? null));
   }
   await batchChunks(db, stmts);
+  await saveInvestmentHistory(env, item, h.securities);
+}
+
+/**
+ * Buys, sells, deposits and dividends (Plaid keeps up to 24 months). The first sync takes all of it,
+ * later ones the last 60 days. Some brokerages, Fidelity included, send no holdings list, so the
+ * Investments page rebuilds positions from this history.
+ */
+async function saveInvestmentHistory(env, item, holdingSecurities = []) {
+  const db = env.DB;
+  const have = await first(db, 'SELECT COUNT(*) AS n FROM inv_transactions WHERE item_id=?', item.item_id);
+  const days = have?.n ? 60 : 730;
+  const end = new Date().toISOString().slice(0, 10);
+  const start = new Date(Date.now() - days * 864e5).toISOString().slice(0, 10);
+  const txs = [];
+  const secs = new Map(holdingSecurities.map((s) => [s.security_id, s]));
+  for (let offset = 0; offset < 5000;) {
+    const r = await plaid(env, '/investments/transactions/get', { access_token: item.access_token, start_date: start, end_date: end, options: { count: 500, offset } });
+    for (const s of r.securities) secs.set(s.security_id, s);
+    txs.push(...r.investment_transactions);
+    offset += r.investment_transactions.length;
+    if (!r.investment_transactions.length || offset >= r.total_investment_transactions) break;
+  }
+  const stmts = [...secs.values()].map((s) => db.prepare(
+    `INSERT INTO securities (security_id, ticker, name, type, close_price, close_price_as_of, is_cash)
+     VALUES (?,?,?,?,?,?,?)
+     ON CONFLICT(security_id) DO UPDATE SET ticker=excluded.ticker, name=excluded.name, type=excluded.type,
+       close_price=COALESCE(excluded.close_price, securities.close_price), close_price_as_of=COALESCE(excluded.close_price_as_of, securities.close_price_as_of), is_cash=excluded.is_cash`,
+  ).bind(s.security_id, s.ticker_symbol || null, s.name || null, s.type || null, s.close_price ?? null, s.close_price_as_of || null,
+    s.is_cash_equivalent || s.type === 'cash' ? 1 : 0));
+  for (const t of txs) {
+    stmts.push(db.prepare(
+      `INSERT OR REPLACE INTO inv_transactions (id, item_id, account_id, security_id, date, name, type, subtype, amount, quantity, price)
+       VALUES (?,?,?,?,?,?,?,?,?,?,?)`,
+    ).bind(t.investment_transaction_id, item.item_id, t.account_id, t.security_id || null, t.date, t.name, t.type, t.subtype || null,
+      t.amount ?? 0, t.quantity ?? 0, t.price ?? null));
+  }
+  await batchChunks(db, stmts);
 }
 
 // Raw bank text like "ACME CORP DES:EDI PYMNTS ID:XXXXX000000 INDN:..." -> "ACME CORP"

@@ -51,6 +51,7 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  investments: '<path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/>',
   sort: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',
 };
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
@@ -186,6 +187,7 @@ const NAV = [
   ['budgets', 'Budgets', '#/budgets'],
   ['recurring', 'Recurring', '#/recurring'],
   ['accounts', 'Accounts', '#/accounts'],
+  ['investments', 'Investments', '#/investments'],
 ];
 function renderNav(active) {
   const side = document.getElementById('side');
@@ -207,6 +209,7 @@ const TAB_KEYS = ['overview', 'activity', 'budgets'];
 const MORE = [
   ['recurring', 'Recurring', '#/recurring', 'Subscriptions and bills'],
   ['accounts', 'Accounts', '#/accounts', 'Cards, balances, net worth'],
+  ['investments', 'Investments', '#/investments', 'Positions, contributions, dividends'],
   ['settings', 'Settings', '#/settings', 'Alerts, email, category rules'],
 ];
 
@@ -1639,6 +1642,114 @@ async function renderAccounts() {
 }
 
 // ================= settings =================
+// ================= investments =================
+const POS_COLORS = ['#3a9c9c', '#7c9cff', '#c9a24a', '#c0628f', '#8c74c9', '#d38a3a'];
+const pct1 = (v) => `${v >= 0 ? '+' : '−'}${Math.abs(v * 100).toFixed(1)}%`;
+const signed = (v) => `${v >= 0 ? '+' : '−'}${fmt(Math.abs(v))}`;
+
+async function renderInvestments() {
+  renderNav('investments');
+  const inv = await api('/api/investments');
+  if (!inv.accounts.length) {
+    $app.innerHTML = `${pageHead('Investments')}<section class="card card-pad empty">No investment account linked yet.
+      Add one from Accounts with <b style="font-weight:500">Investments</b>.</section>`;
+    return;
+  }
+  const inst = [...new Set(inv.accounts.map((a) => a.institution))].join(', ');
+  const gainPct = inv.contributed ? inv.gain / inv.contributed : 0;
+  const total = inv.positions.reduce((s, p) => s + p.value, 0) || 1;
+  const colorOf = (i, p) => (p.cash ? 'var(--ink-3)' : POS_COLORS[i % POS_COLORS.length]);
+  const tickerTile = (p, i) => `<span class="tick-tile" style="--c:${colorOf(i, p)}">${esc((p.ticker || p.name || '?').slice(0, 4))}</span>`;
+
+  $app.innerHTML = `${pageHead('Investments', { sub: `${esc(inst)}${inv.since ? ` · since ${esc(shortDay(inv.since))}` : ''}` })}
+    <div class="grid two fade-in">
+      <div class="stack">
+        <section class="card tint-teal inv-hero">
+          <div class="label sec">Worth now</div>
+          <div class="figure num" data-count="${inv.value}">${fmt(inv.value)}</div>
+          <div class="inv-facts">
+            <div><div class="small sec">You put in</div><b class="num">${fmt(inv.contributed)}</b></div>
+            <div><div class="small sec">Gain</div><b class="num ${inv.gain >= 0 ? 'pos' : 'neg'}">${signed(inv.gain)}</b><span class="small ${inv.gain >= 0 ? 'pos' : 'neg'}"> ${pct1(gainPct)}</span></div>
+            <div><div class="small sec">Dividends</div><b class="num pos">${fmt(inv.dividends)}</b></div>
+          </div>
+          ${inv.typicalDeposit ? `<div class="small sec inv-habit">${icon('recurring')}You add about ${fmt(inv.typicalDeposit)} a month</div>` : ''}
+          <div class="alloc" role="img" aria-label="${esc(inv.positions.map((p) => `${p.ticker || p.name} ${Math.round((p.value / total) * 100)}%`).join(', '))}">
+            ${inv.positions.map((p, i) => `<span style="width:${(p.value / total) * 100}%;background:${colorOf(i, p)}"></span>`).join('')}
+          </div>
+          <div class="alloc-key small sec">${inv.positions.map((p, i) => `<span><i style="background:${colorOf(i, p)}"></i>${esc(p.ticker || p.name)} ${Math.round((p.value / total) * 100)}%</span>`).join('')}</div>
+        </section>
+
+        <section class="card tint-accent">
+          <div class="card-head"><h2>Money added each month</h2><span class="small muted">${fmt(inv.contributed)} in total</span></div>
+          <div class="inv-chart" id="inv-chart"></div>
+          <div class="as-legend small muted" style="padding:0 20px 16px"><span><i class="key-sq" style="background:var(--accent)"></i>Deposits</span><span><i class="key-sq" style="background:var(--pos)"></i>Dividends</span></div>
+        </section>
+      </div>
+
+      <div class="stack">
+        <section class="card tint-violet">
+          <div class="card-head"><h2>Holdings</h2><span class="small muted">${inv.positions.length} position${inv.positions.length === 1 ? '' : 's'}</span></div>
+          <div class="rows">${inv.positions.map((p, i) => `
+            <div>${tickerTile(p, i)}
+              <span class="grow ellipsis"><span class="title" style="display:block">${esc(p.cash ? 'Cash' : p.ticker || p.name)}</span>
+                <span class="meta ellipsis" style="display:block">${p.cash ? esc(`${p.ticker ? `${p.ticker} · ` : ''}money market`) : `${p.quantity} shares · ${fmt(p.price)}`}</span></span>
+              <span class="inv-val"><span class="amount">${fmt(p.value)}</span>
+                ${p.gain != null ? `<span class="small ${p.gain >= 0 ? 'pos' : 'neg'}">${signed(p.gain)} · ${pct1(p.cost ? p.gain / p.cost : 0)}</span>` : `<span class="small muted">${Math.round((p.value / total) * 100)}%</span>`}</span>
+            </div>`).join('')}</div>
+          ${inv.positions.find((p) => p.priceAsOf) ? `<div class="card-foot small muted">Prices as of ${esc(shortDay(inv.positions.find((p) => p.priceAsOf).priceAsOf))}</div>` : ''}
+        </section>
+
+        <section class="card tint-gold">
+          <div class="card-head"><h2>Activity</h2></div>
+          <div class="rows">${inv.activity.slice(0, 15).map((t) => invRow(t)).join('')}</div>
+        </section>
+      </div>
+    </div>`;
+
+  const chartEl = document.getElementById('inv-chart');
+  const draw = () => drawInvChart(chartEl, inv.months);
+  draw();
+  let lastW = chartEl.clientWidth;
+  window.onresize = () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => { if (chartEl.isConnected && chartEl.clientWidth !== lastW) { lastW = chartEl.clientWidth; draw(); } }, 120); };
+}
+
+// One line of investment activity in plain words
+function invRow(t) {
+  const kinds = {
+    deposit: ['Deposit', 'pos', `+${fmt(-t.amount)}`],
+    withdrawal: ['Withdrawal', 'neg', `−${fmt(t.amount)}`],
+    dividend: ['Dividend', 'pos', `+${fmt(-t.amount)}`],
+    interest: ['Interest', 'pos', `+${fmt(-t.amount)}`],
+    buy: ['Bought', '', fmt(t.amount)],
+    sell: ['Sold', '', fmt(-t.amount)],
+  };
+  const [label, tone, amt] = kinds[t.subtype] || kinds[t.type] || [t.subtype || t.type, '', fmt(Math.abs(t.amount))];
+  const what = t.type === 'buy' || t.type === 'sell'
+    ? `${Math.abs(t.quantity)} ${t.ticker || 'shares'}${t.price ? ` at ${fmt(t.price)}` : ''}`
+    : t.subtype === 'dividend' || t.subtype === 'interest' ? (t.ticker ? `from ${t.ticker}` : '') : 'into your account';
+  return `<div><span class="inv-kind ${tone}">${esc(label)}</span>
+    <span class="grow ellipsis">${esc(what)}<span class="meta" style="display:block">${esc(shortDay(t.date))}</span></span>
+    <span class="amount ${tone === 'pos' ? 'in' : ''}">${amt}</span></div>`;
+}
+
+// Monthly deposits (and dividends on top), drawn at the card's real width
+function drawInvChart(el, months) {
+  if (!months.length) { el.innerHTML = '<div class="card-foot small muted">No deposits yet</div>'; return; }
+  const W = Math.max(240, el.clientWidth - 40); const H = 150; const padB = 22; const ih = H - padB - 8;
+  const max = Math.max(...months.map((m) => m.deposits + m.dividends), 1);
+  const bw = W / months.length; const barW = Math.min(bw - Math.min(8, bw * 0.3), 44);
+  let g = `<line x1="0" x2="${W}" y1="${8 + ih}" y2="${8 + ih}" stroke="var(--line)"/>`;
+  months.forEach((m, i) => {
+    const x = i * bw + (bw - barW) / 2;
+    const hd = (m.deposits / max) * ih; const hv = Math.max(m.dividends > 0 ? 2 : 0, (m.dividends / max) * ih);
+    if (hd) g += `<rect x="${x.toFixed(1)}" y="${(8 + ih - hd).toFixed(1)}" width="${barW.toFixed(1)}" height="${hd.toFixed(1)}" rx="3" fill="var(--accent)"><title>${esc(monthName(m.month))}: ${fmt(m.deposits)} deposited</title></rect>`;
+    if (hv) g += `<rect x="${x.toFixed(1)}" y="${(8 + ih - hd - hv - 1).toFixed(1)}" width="${barW.toFixed(1)}" height="${hv.toFixed(1)}" rx="1.5" fill="var(--pos)"><title>${esc(monthName(m.month))}: ${fmt(m.dividends)} in dividends</title></rect>`;
+    if (m.deposits) g += `<text class="v" x="${(x + barW / 2).toFixed(1)}" y="${(8 + ih - hd - hv - 6).toFixed(1)}" text-anchor="middle">${esc(fmtShort(m.deposits))}</text>`;
+    g += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle">${esc(monthName(m.month, { month: 'short' }))}</text>`;
+  });
+  el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Money added each month">${g}</svg>`;
+}
+
 async function renderSettings() {
   renderNav('settings');
   const [{ settings, email, plaidEnv }, rules] = await Promise.all([api('/api/settings'), api('/api/rules')]);
@@ -1694,6 +1805,7 @@ async function route() {
     else if (path === '/budgets') await renderBudgets();
     else if (path === '/recurring') await renderRecurring();
     else if (path === '/accounts') await renderAccounts();
+    else if (path === '/investments') await renderInvestments();
     else if (path === '/settings') await renderSettings();
     else await renderOverview();
     window.scrollTo(0, 0);

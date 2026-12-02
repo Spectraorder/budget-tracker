@@ -246,3 +246,76 @@ function median(arr) {
   const m = Math.floor(s.length / 2);
   return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
 }
+
+/**
+ * Investments: value, what you put in, positions, monthly contributions, dividends and recent activity.
+ * Positions come from the brokerage's holdings when it sends them; otherwise (Fidelity) they're
+ * rebuilt from the buy/sell history and priced at the latest close.
+ */
+export async function investments(env) {
+  const db = env.DB;
+  const [accts, holdings, txs, secs] = await Promise.all([
+    all(db, `SELECT a.account_id, a.name, a.mask, a.subtype, a.current, a.hidden, i.institution
+             FROM accounts a JOIN items i ON i.item_id=a.item_id WHERE a.type='investment' ORDER BY i.institution, a.name`),
+    all(db, 'SELECT account_id, security_id, symbol, name, quantity, value FROM holdings'),
+    all(db, 'SELECT account_id, security_id, date, name, type, subtype, amount, quantity, price FROM inv_transactions ORDER BY date, id'),
+    all(db, 'SELECT security_id, ticker, name, type, close_price, close_price_as_of, is_cash FROM securities'),
+  ]);
+  const sec = Object.fromEntries(secs.map((s) => [s.security_id, s]));
+  const visible = new Set(accts.filter((a) => !a.hidden).map((a) => a.account_id));
+  const mine = txs.filter((t) => visible.has(t.account_id));
+
+  // positions: rebuilt from history (quantity: + bought, - sold), average cost from the buys
+  const pos = {};
+  for (const t of mine) {
+    if (!t.security_id || (t.type !== 'buy' && t.type !== 'sell' && t.type !== 'transfer')) continue;
+    const p = (pos[t.security_id] ||= { qty: 0, boughtQty: 0, boughtAmt: 0 });
+    p.qty += t.quantity || 0;
+    if (t.type === 'buy' && t.quantity > 0) { p.boughtQty += t.quantity; p.boughtAmt += t.amount; }
+  }
+  let positions = Object.entries(pos).filter(([, p]) => Math.abs(p.qty) > 1e-6).map(([id, p]) => {
+    const s = sec[id] || {};
+    const cash = Boolean(s.is_cash);
+    const price = cash ? 1 : s.close_price || 0;
+    const value = round(p.qty * price);
+    const cost = cash ? value : p.boughtQty ? round((p.boughtAmt / p.boughtQty) * p.qty) : null;
+    return { ticker: s.ticker || null, name: s.name || 'Unknown', type: s.type, cash, quantity: Math.round(p.qty * 10000) / 10000,
+      price, priceAsOf: s.close_price_as_of || null, value, cost, gain: cost == null || cash ? null : round(value - cost) };
+  });
+  // the brokerage's own holdings list wins when it sends one
+  const listed = holdings.filter((h) => visible.has(h.account_id));
+  if (listed.length) {
+    positions = listed.map((h) => ({ ticker: h.symbol, name: h.name, cash: false, quantity: h.quantity, price: h.quantity ? round(h.value / h.quantity) : 0, value: h.value, cost: null, gain: null }));
+  }
+  positions.sort((a, b) => b.value - a.value);
+
+  const monthOfDate = (d) => d.slice(0, 7);
+  const byMonth = {};
+  let deposited = 0; let withdrawn = 0; let dividends = 0;
+  for (const t of mine) {
+    const m = (byMonth[monthOfDate(t.date)] ||= { month: monthOfDate(t.date), deposits: 0, withdrawals: 0, dividends: 0 });
+    // Plaid: money into the account is negative
+    if (t.type === 'cash' && t.subtype === 'deposit') { m.deposits -= t.amount; deposited -= t.amount; }
+    else if (t.type === 'cash' && t.subtype === 'withdrawal') { m.withdrawals += t.amount; withdrawn += t.amount; }
+    else if (t.subtype === 'dividend' || t.subtype === 'interest' || t.subtype === 'qualified dividend' || t.subtype === 'non-qualified dividend') { m.dividends -= t.amount; dividends -= t.amount; }
+  }
+  const months = Object.values(byMonth).sort((a, b) => (a.month < b.month ? -1 : 1))
+    .map((m) => ({ ...m, deposits: round(m.deposits), withdrawals: round(m.withdrawals), dividends: round(m.dividends) }));
+
+  // what's typical each month (the median of months with a deposit)
+  const deps = months.map((m) => m.deposits).filter((v) => v > 0).sort((a, b) => a - b);
+  const typicalDeposit = deps.length ? deps[Math.floor(deps.length / 2)] : 0;
+
+  const value = round(accts.filter((a) => !a.hidden).reduce((s, a) => s + (a.current || 0), 0));
+  const contributed = round(deposited - withdrawn);
+  // recent activity, leaving out the automatic moves into and out of the cash fund
+  const activity = mine.filter((t) => !((t.type === 'buy' || t.type === 'sell') && sec[t.security_id]?.is_cash))
+    .slice(-40).reverse().map((t) => ({
+      date: t.date, type: t.type, subtype: t.subtype, name: t.name, ticker: sec[t.security_id]?.ticker || null,
+      amount: t.amount, quantity: t.quantity, price: t.price,
+    }));
+  return {
+    accounts: accts, value, contributed, gain: round(value - contributed), dividends: round(dividends),
+    since: mine[0]?.date || null, typicalDeposit, positions, months, activity,
+  };
+}

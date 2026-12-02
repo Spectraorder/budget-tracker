@@ -14,6 +14,13 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS holdings (
     account_id TEXT, security_id TEXT, symbol TEXT, name TEXT, quantity REAL, value REAL,
     PRIMARY KEY (account_id, security_id))`,
+  // Investment history from the brokerage (buys, sells, deposits, dividends) and the securities involved
+  `CREATE TABLE IF NOT EXISTS inv_transactions (
+    id TEXT PRIMARY KEY, item_id TEXT, account_id TEXT, security_id TEXT, date TEXT, name TEXT,
+    type TEXT, subtype TEXT, amount REAL, quantity REAL, price REAL)`,
+  `CREATE INDEX IF NOT EXISTS inv_date ON inv_transactions(date)`,
+  `CREATE TABLE IF NOT EXISTS securities (
+    security_id TEXT PRIMARY KEY, ticker TEXT, name TEXT, type TEXT, close_price REAL, close_price_as_of TEXT, is_cash INTEGER DEFAULT 0)`,
   // The starting budgets, used for any month before you set one for a specific month
   `CREATE TABLE IF NOT EXISTS budgets (category TEXT PRIMARY KEY, monthly_limit REAL)`,
   // Budgets set for a month: they apply to that month and every later one, until a later month has its own.
