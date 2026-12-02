@@ -589,7 +589,7 @@ async function renderOverview() {
     </div>`;
 
   const chartEl = document.getElementById('chart');
-  drawSpendChart(chartEl, ov, !reduceMotion());
+  drawSpendChart(chartEl, ov);
   window.onresize = () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => chartEl.isConnected && drawSpendChart(chartEl, ov), 120); };
   $app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { state.month = shiftMonth(ov.month, Number(b.dataset.m)); renderOverview(); }));
   bindTxRows(document.getElementById('recent'), recent.rows, renderOverview);

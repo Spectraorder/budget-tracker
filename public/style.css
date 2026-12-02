@@ -322,7 +322,7 @@ aside#side { display: none; }
 .bb-kids li { display: grid; grid-template-columns: auto minmax(0, 1fr) 72px auto; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
 .bb-kids .dot { width: 8px; height: 8px; }
 .kbar { height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
-.kbar span { display: block; height: 100%; border-radius: 2px; transform-origin: left; animation: grow 600ms var(--ease) 200ms both; }
+.kbar span { display: block; height: 100%; border-radius: 2px; }
 .knum { font-family: var(--mono); font-size: 12px; color: var(--ink-3); white-space: nowrap; text-align: right; min-width: 132px; }
 .knum b { font-weight: 500; color: var(--ink); }
 @media (max-width: 480px) {
@@ -334,7 +334,7 @@ aside#side { display: none; }
 /* ---------- split bar: a group's spending broken into its categories ---------- */
 .split { position: relative; height: 8px; border-radius: 4px; background: var(--raised); margin-top: 8px; overflow: visible; }
 .split.thick { height: 12px; border-radius: 6px; margin-top: 16px; }
-.split .seg { position: absolute; top: 0; bottom: 0; transform-origin: left center; animation: grow 700ms var(--ease) 150ms both; }
+.split .seg { position: absolute; top: 0; bottom: 0; }
 .split .seg:first-child { border-radius: 4px 0 0 4px; }
 .split.thick .seg:first-child { border-radius: 6px 0 0 6px; }
 .split .seg + .seg { box-shadow: -1.5px 0 0 var(--card); }
@@ -343,8 +343,6 @@ aside#side { display: none; }
 
 /* ---------- rings ---------- */
 .ring { display: block; overflow: visible; }
-.ring-seg { animation: ring-in 900ms var(--ease) 100ms both; }
-@keyframes ring-in { from { stroke-dasharray: 0 var(--C); } }
 
 .budget-hero { display: grid; gap: 24px; padding: 24px 20px; grid-template-columns: minmax(0, 1fr); justify-items: center; margin-bottom: 8px; }
 @media (min-width: 700px) { .budget-hero { grid-template-columns: auto minmax(0, 1fr); justify-items: stretch; align-items: center; gap: 40px; padding: 28px 32px; } }
@@ -393,7 +391,7 @@ aside#side { display: none; }
 .cat-line .of { color: var(--ink-3); }
 .cat-list li.zero, .cat-list li.zero .num { color: var(--ink-3); }
 .mini-bar { height: 4px; border-radius: 2px; background: var(--raised); margin: 6px 0 0 18px; overflow: hidden; }
-.mini-bar span { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); transform-origin: left; animation: grow 700ms var(--ease) 200ms both; }
+.mini-bar span { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); }
 .mini-bar.ok span { background: var(--accent); }
 .mini-bar.ahead span { background: var(--warn); }
 .mini-bar.over span { background: var(--neg); }
@@ -632,7 +630,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .util-fig { display: flex; align-items: baseline; gap: 10px; }
 .util-fig .num { font-family: var(--mono); font-size: 32px; line-height: 40px; font-weight: 500; }
 .util-bar { position: relative; height: 8px; border-radius: 4px; background: var(--raised); margin: 16px 0 24px; }
-.util-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; animation: grow 600ms var(--ease) both; transform-origin: left; }
+.util-bar .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 4px; }
 .util-bar .mark { position: absolute; top: -4px; bottom: -4px; width: 1px; background: var(--ink-3); }
 .util-bar .mark i { position: absolute; top: 14px; left: 50%; transform: translateX(-50%); font-style: normal; font-family: var(--mono); font-size: 11px; color: var(--ink-3); }
 .util-row .mini-card { margin-right: 4px; }
@@ -673,10 +671,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 #app.enter .grid > .stack > *:nth-child(n+4) { animation-delay: 160ms; }
 #app.enter .grid > .stack:nth-child(2) > * { animation-delay: 100ms; }
 /* budget bars fill from the left */
-.bar > .fill { transform-origin: left center; animation: grow 700ms var(--ease) 150ms both; }
 /* this month's line draws in */
-.chart .draw { stroke-dasharray: var(--len); stroke-dashoffset: var(--len); animation: draw 1000ms var(--ease) 150ms forwards; }
-.chart .area, .chart .end { animation: fade 400ms var(--ease) 800ms both; }
 /* press feedback */
 .rows a:active, .rows button.row:active { background: var(--raised); }
 .cat-grid button:active, .icon-btn:active { transform: scale(0.97); }
@@ -690,6 +685,4 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 @keyframes rise { from { opacity: 0; transform: translateY(8px); } to { opacity: 1; transform: none; } }
 @keyframes sink { from { opacity: 1; transform: none; } to { opacity: 0; transform: translateY(24px); } }
 @keyframes fade { from { opacity: 0; } to { opacity: 1; } }
-@keyframes grow { from { transform: scaleX(0); } to { transform: scaleX(1); } }
-@keyframes draw { to { stroke-dashoffset: 0; } }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation: none !important; transition: none !important; } }
