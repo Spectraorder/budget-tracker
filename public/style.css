@@ -659,6 +659,12 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .inv-chart text { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
 .inv-chart text.v { fill: var(--ink-2); }
 .inv-value { position: relative; }
+.seg-mini { display: inline-flex; gap: 2px; padding: 3px; border-radius: 10px; background: var(--raised); align-self: center; }
+.seg-mini button { height: 26px; min-width: 40px; padding: 0 10px; border-radius: 7px; font-size: 12px; font-weight: 500; color: var(--ink-2); transition: background-color 150ms var(--ease), color 150ms var(--ease); }
+.seg-mini button:hover { color: var(--ink); }
+.seg-mini button[aria-pressed="true"] { background: var(--card); color: var(--ink); box-shadow: inset 0 0 0 1px var(--line-2); }
+.vchange { padding: 0 20px 4px; color: var(--ink-2); line-height: 20px; }
+.vchange b { font-weight: 500; font-family: var(--mono); font-size: 12px; }
 .inv-value .chart-tip { top: 0; }
 .tick-tile {
   width: 36px; height: 36px; border-radius: 10px; flex: none; display: grid; place-items: center;

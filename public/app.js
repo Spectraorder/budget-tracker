@@ -1765,8 +1765,10 @@ async function renderInvestments() {
         </section>
 
         <section class="card tint-teal">
-          <div class="card-head"><h2>Value over time</h2><span class="small muted">Since ${esc(inv.since ? shortDay(inv.since) : 'the start')}</span></div>
+          <div class="card-head"><h2>Value over time</h2>
+            <div class="seg-mini" role="group" aria-label="Period">${[['1m', '1M'], ['3m', '3M'], ['all', 'All']].map(([k, l]) => `<button type="button" data-range="${k}" aria-pressed="${k === (state.invRange || 'all')}">${l}</button>`).join('')}</div></div>
           <div class="inv-chart inv-value" id="inv-value"><div class="card-foot small muted">Loading…</div></div>
+          <div class="vchange small" id="inv-change"></div>
           <div class="as-legend small muted" style="padding:0 20px 16px"><span><i class="key-sq" style="background:#3a9c9c"></i>Worth</span><span><i class="avg-key"></i>Money put in</span></div>
         </section>
 
@@ -1806,9 +1808,26 @@ async function renderInvestments() {
   const valueEl = document.getElementById('inv-value');
   api('/api/investments/history').then(({ points }) => {
     if (!valueEl.isConnected) return;
-    const drawValue = () => drawValueChart(valueEl, points);
+    const drawValue = () => {
+      const range = state.invRange || 'all';
+      drawValueChart(valueEl, points, range);
+      // how the value moved over the period: what you added vs what the market did
+      const keep = range === '1m' ? 31 : range === '3m' ? 92 : points.length;
+      const span = points.slice(-keep);
+      const a = span[0]; const b = span[span.length - 1];
+      if (!a || !b) return;
+      const moved = b.value - a.value; const added = b.invested - a.invested; const market = moved - added;
+      const label = range === '1m' ? 'Over the last month' : range === '3m' ? 'Over the last 3 months' : `Since ${shortDay(a.date)}`;
+      document.getElementById('inv-change').innerHTML = `${esc(label)}: worth <b class="${moved >= 0 ? 'pos' : 'neg'}">${signed(moved)}</b>
+        · you added <b>${fmt(added)}</b> · market <b class="${market >= 0 ? 'pos' : 'neg'}">${signed(market)}</b>`;
+    };
     drawValue();
     redrawOnResize(valueEl, drawValue);
+    document.querySelectorAll('[data-range]').forEach((btn) => (btn.onclick = () => {
+      state.invRange = btn.dataset.range;
+      document.querySelectorAll('[data-range]').forEach((x) => x.setAttribute('aria-pressed', String(x === btn)));
+      drawValue();
+    }));
   }).catch(() => { valueEl.innerHTML = '<div class="card-foot small muted">Couldn\'t load the history</div>'; });
 }
 
@@ -1825,33 +1844,46 @@ function redrawOnResize(el, draw) {
 }
 
 /** Investments: what it was worth each day (line and area) against what had been put in (dashed). */
-function drawValueChart(el, points) {
+function drawValueChart(el, allPoints, range = 'all') {
+  // 1m / 3m: the last 30 / 91 days, with the scale zoomed to that stretch so movement shows
+  const keep = range === '1m' ? 31 : range === '3m' ? 92 : allPoints.length;
+  const points = allPoints.slice(-keep);
   if (points.length < 2) { el.innerHTML = '<div class="card-foot small muted">Not enough history yet</div>'; return; }
   const W = Math.max(240, el.clientWidth - 40); const H = W < 480 ? 170 : 220;
   const pad = { t: 10, b: 24, r: 52 };
   const iw = W - pad.r; const ih = H - pad.t - pad.b;
   const vals = points.flatMap((p) => [p.value, p.invested]);
-  const max = niceMax(Math.max(...vals, 1) * 1.04);
+  let lo = 0; let max = niceMax(Math.max(...vals, 1) * 1.04); let gridEvery = max / 4;
+  if (range !== 'all') {
+    const mn = Math.min(...vals); const mx = Math.max(...vals);
+    const span = Math.max(mx - mn, mx * 0.02, 50);
+    const raw = span / 4; const p10 = 10 ** Math.floor(Math.log10(raw));
+    const step = Math.max(mx >= 1000 ? 100 : 1, [1, 2, 2.5, 5, 10].map((m) => m * p10).find((s) => s >= raw));
+    lo = Math.max(0, Math.floor((mn - span * 0.1) / step) * step);
+    max = Math.ceil((mx + span * 0.1) / step) * step;
+    gridEvery = step * Math.ceil((max - lo) / step / 5); // at most about 5 gridlines
+  }
   const x = (i) => (i / (points.length - 1)) * iw;
-  const y = (v) => pad.t + (1 - v / max) * ih;
+  const y = (v) => pad.t + (1 - (v - lo) / (max - lo)) * ih;
   const path = (key) => points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p[key]).toFixed(1)}`).join(' ');
   // put in changes in steps (deposits), so draw it as a staircase
   const stairs = points.map((p, i) => (i ? `H${x(i).toFixed(1)} V${y(p.invested).toFixed(1)}` : `M0 ${y(p.invested).toFixed(1)}`)).join(' ');
   let g = '';
-  for (let k = 0; k <= 4; k++) {
-    const v = (max / 4) * k;
+  // gridlines on round numbers: quarters of the full scale, or the zoomed scale's own step
+  const gridStep = range === 'all' ? max / 4 : gridEvery;
+  for (let v = lo; v <= max + 0.01; v += gridStep) {
     g += `<line x1="0" x2="${iw}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${W}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${shortMoney(v)}</text>`;
   }
   const label = (p) => new Date(`${p.date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
   const ticks = [0, Math.floor((points.length - 1) / 2), points.length - 1];
   g += ticks.map((i) => { const t = label(points[i]); const half = t.length * 3.3; return `<text x="${Math.min(iw - half, Math.max(half, x(i))).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(t)}</text>`; }).join('');
-  g += `<path d="${path('value')} L${iw} ${y(0)} L0 ${y(0)} Z" fill="#3a9c9c" fill-opacity="0.10"/>`;
+  g += `<path d="${path('value')} L${iw} ${y(lo)} L0 ${y(lo)} Z" fill="#3a9c9c" fill-opacity="0.10"/>`;
   g += `<path d="${stairs}" fill="none" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="4 4"/>`;
   g += `<path d="${path('value')}" fill="none" stroke="#3a9c9c" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>`;
   const lastP = points[points.length - 1];
   g += `<circle cx="${iw}" cy="${y(lastP.value).toFixed(1)}" r="4" fill="var(--card)" stroke="#3a9c9c" stroke-width="2.25"/>`;
   el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Value over time compared with money put in">${g}
-      <g class="hover" opacity="0"><line class="guide" y1="${pad.t}" y2="${y(0)}" stroke="var(--ink)" stroke-opacity="0.35"/><circle class="dv" r="4.5" fill="#3a9c9c" stroke="var(--card)" stroke-width="2"/></g></svg>
+      <g class="hover" opacity="0"><line class="guide" y1="${pad.t}" y2="${y(lo)}" stroke="var(--ink)" stroke-opacity="0.35"/><circle class="dv" r="4.5" fill="#3a9c9c" stroke="var(--card)" stroke-width="2"/></g></svg>
     <div class="chart-tip" hidden></div>`;
   const svg = el.querySelector('svg'); const hov = svg.querySelector('.hover'); const tip = el.querySelector('.chart-tip');
   const show = (clientX) => {
