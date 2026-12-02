@@ -298,7 +298,7 @@ aside#side { display: none; }
 @media (min-width: 1280px) { .gcards { grid-template-columns: repeat(3, minmax(0, 1fr)); } }
 .gcard { padding: 20px; display: flex; flex-direction: column; }
 .gcard-top { display: flex; align-items: center; gap: 16px; }
-.gring { position: relative; width: 72px; height: 72px; flex: none; }
+.gring { position: relative; width: 64px; height: 64px; flex: none; }
 .gring-label { position: absolute; inset: 0; display: grid; place-items: center; font-size: 14px; font-weight: 500; }
 .gcard-fig { margin: 2px 0; font-size: 15px; }
 .gcard-fig b { font-weight: 500; font-size: 17px; }
