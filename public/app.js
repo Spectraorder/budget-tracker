@@ -1031,13 +1031,18 @@ async function renderAccounts() {
   renderNav('accounts');
   const { items, accounts, holdings, netWorth } = await api('/api/accounts');
   const instOf = Object.fromEntries(items.map((i) => [i.item_id, i.institution]));
-  // Checking and savings first, then credit cards, investments, loans; banks follow the same order
+  // Banks in a fixed order (Amex, then Bank of America, then the rest, investments last);
+  // inside a bank, checking and savings first, then credit cards
+  const BANK_ORDER = ['american express', 'bank of america'];
+  const bankRank = (it) => {
+    const i = BANK_ORDER.indexOf((it.institution || '').toLowerCase());
+    return i >= 0 ? i : it.kind === 'investments' ? 9 : 5;
+  };
+  items.sort((a, b) => bankRank(a) - bankRank(b));
+  const itemPos = Object.fromEntries(items.map((it, n) => [it.item_id, n]));
   const order = { depository: 0, credit: 1, investment: 2, loan: 3 };
-  const rank = (a) => order[a.type] ?? 9;
-  accounts.sort((a, b) => rank(a) - rank(b));
+  accounts.sort((a, b) => (itemPos[a.item_id] ?? 99) - (itemPos[b.item_id] ?? 99) || (order[a.type] ?? 9) - (order[b.type] ?? 9));
   const visible = accounts.filter((a) => !a.hidden);
-  const itemRank = (it) => Math.min(9, ...accounts.filter((a) => a.item_id === it.item_id).map(rank));
-  items.sort((a, b) => itemRank(a) - itemRank(b));
 
   $app.innerHTML = `${pageHead('Accounts', { right: `<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
     <div class="stats fade-in">
@@ -1090,7 +1095,8 @@ async function renderSettings() {
       <div><span class="grow">Large charge amount</span><input class="money-input" id="threshold" inputmode="decimal" value="${esc(settings.largeTxThreshold)}" aria-label="Large charge amount"></div>
       ${toggle('weeklySummary', 'Weekly summary', 'Monday morning: last week, budgets, what\'s coming up')}
       ${toggle('dailyDigest', 'Daily digest', 'Every morning: yesterday\'s spending')}
-      <div><span class="grow small ${email.configured ? 'sec' : 'neg'}">${email.configured ? 'Email is set up' : 'Email isn\'t set up yet: add RESEND_API_KEY and ALERT_EMAIL'}</span>
+      <div><span class="grow small"><span style="display:block">Sends to <b style="font-weight:500">${esc(email.to || 'no address set')}</b></span>
+        <span class="${email.configured ? 'sec' : 'neg'}">${email.configured ? 'Email is set up' : email.to ? 'Not sending yet: add the RESEND_API_KEY secret' : 'Not sending yet: add RESEND_API_KEY and ALERT_EMAIL'}</span></span>
         <button class="btn quiet" id="test-email">Send test</button></div>
     </div></section>
     <div style="margin-top:12px"><button class="btn secondary" id="weekly-now">Send this week's summary now</button></div>

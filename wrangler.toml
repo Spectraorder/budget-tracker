@@ -17,12 +17,12 @@ database_id = "00000000-0000-0000-0000-000000000000"
 [vars]
 PLAID_ENV = "production"      # sandbox | production
 TIMEZONE = "America/New_York"
+ALERT_EMAIL = "you@example.com"   # where alerts and summaries go
 
 # Secrets: set with  npx wrangler secret put NAME  (locally they live in .dev.vars)
 #   PLAID_CLIENT_ID, PLAID_SECRET  - from dashboard.plaid.com/developers/keys
 #   APP_PASSWORD                   - password to open the app
 #   RESEND_API_KEY                 - from resend.com (free) for email alerts
-#   ALERT_EMAIL                    - where alerts and summaries go
 
 [triggers]
 # Every 4 hours: sync + alerts.  13:00 UTC (8-9am Eastern): daily digest / Monday weekly summary.

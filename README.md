@@ -80,13 +80,14 @@ Nothing is installed system-wide. [uv](https://docs.astral.sh/uv/) provides Pyth
 
 ### Email alerts
 
-1. Sign up at https://resend.com with the address you want alerts sent to, then create an API key.
-2. Set the secrets:
+Alerts go to the `ALERT_EMAIL` address in `wrangler.toml` (you@example.com). To change it, edit that line and deploy again.
+
+1. Sign up at https://resend.com with that same address, then create an API key.
+2. Set the key:
    ```powershell
    .\scripts\wrangler.ps1 secret put RESEND_API_KEY
-   .\scripts\wrangler.ps1 secret put ALERT_EMAIL
    ```
-3. In the app, go to **Accounts**, then **Send test email**.
+3. In the app, go to **Settings**, then **Send test**.
 
 Without your own domain, Resend only delivers to the address you signed up with. That's fine for personal alerts.
 

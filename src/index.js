@@ -197,7 +197,7 @@ route('POST', '/api/admin/import-items', async (env, req) => {
 // ---------- Settings / email ----------
 route('GET', '/api/settings', async (env) => ({
   settings: await getSettings(env.DB),
-  email: { configured: Boolean(env.RESEND_API_KEY && env.ALERT_EMAIL) },
+  email: { configured: Boolean(env.RESEND_API_KEY && env.ALERT_EMAIL), to: env.ALERT_EMAIL || null },
   plaidEnv: env.PLAID_ENV,
 }));
 
@@ -211,7 +211,7 @@ route('PUT', '/api/settings', async (env, req) => {
 
 route('POST', '/api/test-email', async (env) => {
   const r = await sendEmail(env, 'Test email from your budget app', '<p>Email alerts are working.</p>');
-  return r.skipped ? json({ error: 'Email is not set up: RESEND_API_KEY and ALERT_EMAIL are missing.' }, 400) : { ok: true };
+  return r.skipped ? json({ error: env.ALERT_EMAIL ? 'Email is not set up: add the RESEND_API_KEY secret' : 'Email is not set up: RESEND_API_KEY and ALERT_EMAIL are missing' }, 400) : { ok: true };
 });
 
 route('POST', '/api/send-summary', async (env, req) => {
