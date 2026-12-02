@@ -1792,7 +1792,7 @@ async function renderAccounts() {
         ${accounts.filter((a) => a.item_id === it.item_id).map((a) => {
           const bal = (a.type === 'credit' || a.type === 'loan') ? -Math.abs(a.current || 0) : (a.current || 0);
           const hs = holdings.filter((h) => h.account_id === a.account_id);
-          return `<div style="${a.hidden ? 'opacity:.5' : ''}"><span class="grow ellipsis">${esc(a.name)} <span class="muted mono">····${esc(a.mask)}</span>
+          return `<div style="${a.hidden ? 'opacity:.5' : ''}"><span class="grow" style="min-width:0"><span class="acct-name"><span class="ellipsis">${esc(a.name)}</span><span class="muted mono">····${esc(a.mask)}</span></span>
               <span class="meta" style="display:block">${esc(a.subtype || a.type)}${a.hidden ? ' · hidden from totals' : ''}</span></span>
               <span class="amount">${fmt(bal)}</span>
               <button class="btn quiet" data-hide="${esc(a.account_id)}" data-hidden="${a.hidden}">${a.hidden ? 'Show' : 'Hide'}</button></div>
