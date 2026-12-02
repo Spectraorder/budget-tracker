@@ -1,5 +1,5 @@
 import { all, localDate, monthOf, addMonths, daysInMonth, LOGO_SQL, PREFS_JOIN } from './db.js';
-import { NON_SPEND, GROUPS } from './categories.js';
+import { NON_SPEND, GROUPS, BUCKETS, allocate } from './categories.js';
 
 // Spending = card/bank transactions on visible accounts, excluding income and transfers.
 const SPEND_WHERE = `a.hidden=0 AND a.type IN ('credit','depository') AND t.category NOT IN (${NON_SPEND.map(() => '?').join(',')})`;
@@ -55,7 +55,7 @@ export async function overview(env, month) {
     spendByCategory(db, `${prev}-01`, `${prev}-${String(Math.min(dayNum, daysInMonth(prev))).padStart(2, '0')}`),
     dailySpend(db, month),
     dailySpend(db, prev),
-    all(db, `SELECT t.merchant, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n, MAX(${LOGO_SQL}) AS logo, MAX(t.category) AS category
+    all(db, `SELECT t.merchant, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n, MAX(${LOGO_SQL}) AS logo, MAX(p.tile_color) AS tile_color, MAX(t.category) AS category
              FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
              WHERE ${SPEND_WHERE} AND t.date >= ? AND t.date <= ?
              GROUP BY t.merchant ORDER BY spent DESC LIMIT 5`, ...NON_SPEND, `${month}-01`, `${month}-31`),
@@ -66,13 +66,11 @@ export async function overview(env, month) {
   const limits = Object.fromEntries(budgets.map((b) => [b.category, b.monthly_limit]));
   const categories = byCat.map((c) => ({ ...c }));
   const spent = round(byCat.reduce((s, c) => s + c.spent, 0));
-  const groups = groupSpend(byCat, limits);
-  const groupLimits = round(groups.reduce((s, g) => s + (g.limit || 0), 0));
-  // The overall budget is what you set, or the sum of your group budgets if you didn't set one
-  const totalBudget = limits.total || groupLimits;
+  const averages = await categoryAverages(env);
+  const { groups, buckets, totalBudget } = budgetModel(byCat, limits, averages);
   return {
     month, today, isCurrent, dayNum, daysInMonth: daysInMonth(month),
-    spent, totalBudget, totalSetExplicitly: Boolean(limits.total), groups, income: income[0]?.income || 0,
+    spent, totalBudget, groups, buckets, income: income[0]?.income || 0,
     prevSpentToDate: round(prevToDate.reduce((s, c) => s + c.spent, 0)),
     categories, cumulative: isCurrent ? cumulative.slice(0, dayNum) : cumulative, prevCumulative,
     topMerchants: merchants, netWorth: nw, items,
@@ -80,13 +78,36 @@ export async function overview(env, month) {
   };
 }
 
-/** Spending per budget group, with each member category's share. limits: { 'group:Food': 500, total: 2000 } */
-export function groupSpend(byCat, limits = {}) {
+/**
+ * The whole budget picture for a month.
+ * limits: { 'bucket:Bills': 1800, 'bucket:Living': 2000 }; averages: 3-month average per category.
+ * Category limits are automatic shares of their bucket (see allocate in categories.js).
+ */
+export function budgetModel(byCat, limits = {}, averages = {}) {
   const spentBy = Object.fromEntries(byCat.map((c) => [c.category, c.spent]));
-  return GROUPS.map((g) => {
-    const cats = g.cats.map((c) => ({ category: c, spent: round(spentBy[c] || 0) })).filter((c) => c.spent !== 0).sort((a, b) => b.spent - a.spent);
-    return { key: g.key, color: g.color, members: g.cats, cats, spent: round(cats.reduce((s, c) => s + c.spent, 0)), limit: limits[`group:${g.key}`] || null };
+  const catLimits = allocate(limits, averages);
+  const groups = GROUPS.map((g) => {
+    const cats = g.cats
+      .map((c) => ({ category: c, spent: round(spentBy[c] || 0), limit: catLimits[c] != null ? round(catLimits[c]) : null, average: averages[c] || 0 }))
+      .sort((a, b) => (b.limit || 0) - (a.limit || 0) || b.spent - a.spent);
+    const hasLimit = limits[`bucket:${g.bucket}`] > 0;
+    return {
+      key: g.key, bucket: g.bucket, color: g.color, members: g.cats, cats,
+      spent: round(cats.reduce((s, c) => s + c.spent, 0)),
+      limit: hasLimit ? round(cats.reduce((s, c) => s + (c.limit || 0), 0)) : null,
+      average: round(cats.reduce((s, c) => s + c.average, 0)),
+    };
   });
+  const buckets = BUCKETS.map((b) => {
+    const gs = groups.filter((g) => g.bucket === b.key);
+    return {
+      key: b.key, color: b.color, pace: b.pace, limit: limits[`bucket:${b.key}`] || null,
+      spent: round(gs.reduce((s, g) => s + g.spent, 0)), average: round(gs.reduce((s, g) => s + g.average, 0)),
+      groups: gs.map((g) => g.key),
+    };
+  });
+  const totalBudget = round(buckets.reduce((s, b) => s + (b.limit || 0), 0));
+  return { groups, buckets, totalBudget };
 }
 
 // Average monthly spend per category over the last 3 full months, to help set budgets.
@@ -103,7 +124,7 @@ export async function recurring(env) {
   const db = env.DB;
   const since = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
   const rows = await all(db,
-    `SELECT t.merchant, t.date, t.amount, t.category, ${LOGO_SQL} AS logo FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
+    `SELECT t.merchant, t.date, t.amount, t.category, ${LOGO_SQL} AS logo, p.tile_color AS tile_color FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
      WHERE a.type IN ('credit','depository') AND t.amount > 0 AND t.pending=0
        AND t.category NOT IN ('Transfer','Income') AND t.date >= ? ORDER BY t.date`, since);
 
@@ -132,7 +153,7 @@ export async function recurring(env) {
       const amount = f.variable ? round(median(f.charges.slice(-3).map((c) => c.amount))) : last.amount;
       const monthly = f.cadence === 'monthly' ? amount : f.cadence === 'weekly' ? amount * 52 / 12 : amount / 12;
       out.push({
-        merchant: last.merchant, category: last.category, logo: list.find((r) => r.logo)?.logo || null,
+        merchant: last.merchant, category: last.category, logo: list.find((r) => r.logo)?.logo || null, tile_color: list.find((r) => r.tile_color)?.tile_color || null,
         cadence: f.cadence, amount, variable: f.variable, monthly: round(monthly), lastDate: last.date,
         nextDate: new Date(Date.parse(last.date) + f.gap * 864e5).toISOString().slice(0, 10), count: f.charges.length,
       });

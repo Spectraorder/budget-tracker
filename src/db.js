@@ -19,17 +19,24 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS alerts_sent (key TEXT PRIMARY KEY, sent_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
   // Per-merchant display choices, e.g. use the category icon instead of Plaid's logo
-  `CREATE TABLE IF NOT EXISTS merchant_prefs (merchant TEXT PRIMARY KEY COLLATE NOCASE, hide_logo INTEGER DEFAULT 0)`,
+  // Per-merchant display choices: use the category icon instead of Plaid's logo, on a chosen tile color
+  `CREATE TABLE IF NOT EXISTS merchant_prefs (merchant TEXT PRIMARY KEY COLLATE NOCASE, hide_logo INTEGER DEFAULT 0, tile_color TEXT)`,
 ];
+// Columns added after a table first shipped
+const MIGRATIONS = ['ALTER TABLE merchant_prefs ADD COLUMN tile_color TEXT'];
 
 // Logo to show for a transaction row aliased t, honoring merchant_prefs (join aliased p)
 export const LOGO_SQL = `CASE WHEN p.hide_logo=1 THEN NULL ELSE t.logo END`;
+export const TILE_SQL = `p.tile_color`;
 export const PREFS_JOIN = `LEFT JOIN merchant_prefs p ON p.merchant = t.merchant`;
 
 let ready = false;
 export async function ensureSchema(db) {
   if (ready) return;
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  for (const m of MIGRATIONS) {
+    try { await db.prepare(m).run(); } catch { /* already applied */ }
+  }
   ready = true;
 }
 

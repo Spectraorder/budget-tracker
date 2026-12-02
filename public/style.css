@@ -199,6 +199,17 @@ aside#side { display: none; }
 }
 .tile img { width: 100%; height: 100%; object-fit: cover; border-radius: inherit; }
 .tile.cat { background: color-mix(in srgb, var(--c) 14%, var(--card)); color: var(--c); }
+.tile.logo { background: #ffffff; }
+.tile.solid { color: #ffffff; }
+.tile.solid .i { width: 18px; height: 18px; stroke-width: 1.75; }
+.swatches { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 8px; }
+.swatch {
+  width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; color: #fff;
+  box-shadow: inset 0 0 0 1px rgba(255, 255, 255, 0.12); transition: transform 120ms var(--ease), box-shadow 150ms var(--ease);
+}
+.swatch:active { transform: scale(0.95); }
+.swatch[aria-pressed="true"] { box-shadow: 0 0 0 2px var(--card), 0 0 0 4px var(--ink); }
+.swatch.auto { background: var(--raised); color: var(--ink-2); font-size: 12px; width: auto; padding: 0 10px; }
 .tile.cat .i { width: 18px; height: 18px; }
 .tile .cat-dot { position: absolute; right: -1px; bottom: -1px; width: 10px; height: 10px; border-radius: 50%; box-shadow: 0 0 0 2px var(--card); }
 .dot { width: 8px; height: 8px; border-radius: 50%; flex: none; display: inline-block; }
@@ -292,6 +303,32 @@ aside#side { display: none; }
 .legend-list.groups { margin-top: 16px; }
 .gcard-foot { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; margin-top: auto; padding-top: 16px; border-top: 1px solid var(--line); }
 .gcard .legend-list { margin-bottom: 16px; }
+
+/* ---------- Bills / Living budget cards ---------- */
+.buckets { display: grid; gap: 16px; grid-template-columns: minmax(0, 1fr); }
+@media (min-width: 1000px) { .buckets { grid-template-columns: repeat(2, minmax(0, 1fr)); } }
+.bucket { display: grid; gap: 20px; padding: 24px 20px; grid-template-columns: minmax(0, 1fr); justify-items: center; }
+@media (min-width: 480px) { .bucket { grid-template-columns: auto minmax(0, 1fr); justify-items: stretch; align-items: center; gap: 24px; padding: 24px; } }
+@media (min-width: 1000px) and (max-width: 1399px) { .bucket { grid-template-columns: minmax(0, 1fr); justify-items: center; } }
+.hero-ring.small-ring { width: 168px; height: 168px; }
+.small-ring .ring-fig { font-size: 22px; line-height: 28px; }
+.bucket-side { width: 100%; min-width: 0; }
+.link-btn { color: var(--accent-text); font-weight: 500; text-decoration: underline; text-underline-offset: 2px; }
+.auto-note { display: flex; gap: 10px; align-items: flex-start; margin: 16px 4px 0; color: var(--ink-2); font-size: 14px; line-height: 20px; }
+.auto-note .i { color: var(--accent-text); margin-top: 1px; }
+
+/* category rows inside a group card: spent / automatic limit with a thin bar */
+.cat-list { list-style: none; margin: 16px 0 0; padding: 0; display: grid; gap: 12px; font-size: 14px; line-height: 20px; }
+.cat-line { display: flex; align-items: center; gap: 10px; }
+.cat-line .dot { width: 8px; height: 8px; }
+.cat-line .num { color: var(--ink); }
+.cat-line .of { color: var(--ink-3); }
+.cat-list li.zero, .cat-list li.zero .num { color: var(--ink-3); }
+.mini-bar { height: 4px; border-radius: 2px; background: var(--raised); margin: 6px 0 0 18px; overflow: hidden; }
+.mini-bar span { display: block; height: 100%; border-radius: 2px; background: var(--ink-3); transform-origin: left; animation: grow 700ms var(--ease) 200ms both; }
+.mini-bar.ok span { background: var(--accent); }
+.mini-bar.ahead span { background: var(--warn); }
+.mini-bar.over span { background: var(--neg); }
 .budget-row .top { display: flex; align-items: baseline; gap: 8px; }
 .budget-row .top .name { flex: 1; min-width: 0; display: flex; align-items: center; gap: 8px; font-weight: 500; }
 .budget-row .under { display: flex; justify-content: space-between; margin-top: 6px; }

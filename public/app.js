@@ -62,6 +62,12 @@ const CAT_COLORS = {
 const catColor = (c) => CAT_COLORS[c] || '#8d8d8d';
 const dot = (c) => `<span class="dot" style="background:${catColor(c)}"></span>`;
 
+// Solid tile colors you can pick for a merchant (white category icon on top)
+const TILE_COLORS = [
+  ['#06a35a', 'Green'], ['#2f5bd3', 'Blue'], ['#c8332e', 'Red'], ['#d9822b', 'Orange'],
+  ['#7b5cc7', 'Purple'], ['#c2457f', 'Pink'], ['#2b2b2e', 'Black'],
+];
+
 // lucide icons per category, used when Plaid has no merchant logo
 const CAT_ICONS = {
   Dining: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
@@ -87,8 +93,13 @@ const CAT_ICONS = {
 };
 
 function tile(t, withDot = true) {
+  // A color you picked for this merchant: white category icon on a solid tile
+  if (t.tile_color && /^#[0-9a-f]{6}$/i.test(t.tile_color)) {
+    return `<div class="tile solid" style="background:${t.tile_color}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${CAT_ICONS[t.category] || CAT_ICONS.Other}</svg></div>`;
+  }
+  // Plaid logos always sit on solid white, so transparent ones never show the page through
   if (t.logo) {
-    return `<div class="tile"><img src="${esc(t.logo)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('nologo');this.remove()">${withDot && t.category ? `<span class="cat-dot" style="background:${catColor(t.category)}"></span>` : ''}</div>`;
+    return `<div class="tile logo"><img src="${esc(t.logo)}" alt="" loading="lazy" onerror="this.parentNode.classList.remove('logo');this.remove()">${withDot && t.category ? `<span class="cat-dot" style="background:${catColor(t.category)}"></span>` : ''}</div>`;
   }
   if (t.category) {
     const c = catColor(t.category);
@@ -386,8 +397,12 @@ async function renderOverview() {
   const diff = ov.spent - ov.prevSpentToDate;
   const prevName = monthName(shiftMonth(ov.month, -1), { month: 'long' });
   const broken = ov.items.filter((i) => i.status !== 'ok');
-  const budgeted = ov.groups.filter((g) => g.limit);
-  const other = ov.groups.filter((g) => !g.limit && g.spent > 0);
+  // Bills and Living budgets first, then Living's groups with their automatic limits
+  const bucketRows = ov.buckets.filter((b) => b.limit).map((b) => ({
+    ...b, key: `${b.key} budget`, cats: ov.groups.filter((g) => g.bucket === b.key).flatMap((g) => g.cats),
+  }));
+  const budgeted = [...bucketRows, ...ov.groups.filter((g) => g.limit && g.bucket === 'Living')];
+  const other = ov.buckets.some((b) => b.limit) ? [] : ov.groups.filter((g) => g.spent > 0);
   const today = todayStr();
   const in30 = new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-CA');
   const soon = rec.items.filter((r) => r.nextDate >= today && r.nextDate <= in30).sort((a, b) => (a.nextDate < b.nextDate ? -1 : 1)).slice(0, 5);
@@ -415,7 +430,7 @@ async function renderOverview() {
         <section class="card">
           <div class="card-head"><h2>Budgets</h2><a href="#/budgets">${budgeted.length ? 'Edit' : 'Set up'}</a></div>
           ${budgeted.length ? `<div class="rows">${budgeted.map((c) => budgetRow(c, ov)).join('')}</div>`
-            : `<div class="card-foot small sec">Set an overall budget and limits for Food, Bills &amp; housing and more. The thin mark on each bar shows where an even pace would put you today.</div>`}
+            : `<div class="card-foot small sec">Set a Bills budget and a Living budget, and every category gets a limit automatically. The thin mark on each bar shows where an even pace would put you today.</div>`}
           ${other.length ? `<div class="card-head" style="padding-top:20px"><h2 class="sec">${budgeted.length ? 'Not budgeted' : 'Spending by group'}</h2></div>
             <div class="rows">${other.map((c) => budgetRow(c, ov)).join('')}</div>` : ''}
         </section>
@@ -632,18 +647,33 @@ function editTx(t, cats, done) {
     <div class="cat-grid">${cats.map((c) => `<button type="button" data-c="${esc(c)}" class="${c === t.category ? 'on' : ''}">${dot(c)}<span class="ellipsis">${esc(c)}</span></button>`).join('')}</div>
     <label class="check-row"><span class="grow">Use for every purchase from ${esc(name)}</span>
       <span class="switch"><input type="checkbox" id="always" ${t.merchant ? 'checked' : ''}><span></span></span></label>
-    ${t.has_logo && t.merchant ? `<label class="check-row" style="margin-top:-8px"><span class="grow">Show ${esc(name)} logo<span class="meta" style="display:block">Off shows the category icon instead</span></span>
-      <span class="switch"><input type="checkbox" id="showlogo" ${t.logo_hidden ? '' : 'checked'}><span></span></span></label>` : ''}
+    ${t.merchant ? `<div class="sheet-label" style="margin-top:0">Icon for ${esc(name)}</div>
+      <div class="swatches" role="group" aria-label="Icon">
+        ${t.has_logo ? `<button type="button" class="swatch auto" data-icon="logo">Logo</button>` : ''}
+        <button type="button" class="swatch auto" data-icon="auto">Default</button>
+        ${TILE_COLORS.map(([hex, label]) => `<button type="button" class="swatch" data-icon="${hex}" style="background:${hex}" aria-label="${label}">${t.category && CAT_ICONS[t.category] ? `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width:16px;height:16px">${CAT_ICONS[t.category]}</svg>` : ''}</button>`).join('')}
+      </div><div style="height:20px"></div>` : ''}
     <div style="display:flex;gap:8px"><button class="btn secondary" id="cancel" style="flex:1">Cancel</button><button class="btn" id="save" style="flex:2">Save</button></div>`);
   s.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => {
     chosen = b.dataset.c; s.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x === b));
   }));
+  // Icon choice: 'logo' (Plaid's logo), 'auto' (category icon) or a tile color
+  const startIcon = t.tile_color || (t.logo_hidden || !t.has_logo ? 'auto' : 'logo');
+  let iconChoice = startIcon;
+  const preview = () => {
+    const look = iconChoice === 'logo' ? { ...t, tile_color: null }
+      : iconChoice === 'auto' ? { ...t, logo: null, tile_color: null }
+        : { ...t, logo: null, tile_color: iconChoice };
+    s.querySelector('.sheet-head .tile').outerHTML = tile({ ...look, category: chosen }, false);
+    s.querySelectorAll('[data-icon]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.icon === iconChoice)));
+  };
+  s.querySelectorAll('[data-icon]').forEach((b) => (b.onclick = () => { iconChoice = b.dataset.icon; preview(); }));
+  if (t.merchant) preview();
   s.querySelector('#cancel').onclick = closeSheet;
   s.querySelector('#save').onclick = async () => {
     try {
-      const logoBox = s.querySelector('#showlogo');
-      if (logoBox && logoBox.checked === Boolean(t.logo_hidden)) {
-        await api('/api/merchant-logo', { method: 'PUT', body: { merchant: t.merchant, hide: !logoBox.checked } });
+      if (t.merchant && iconChoice !== startIcon) {
+        await api('/api/merchant-logo', { method: 'PUT', body: { merchant: t.merchant, hide: iconChoice !== 'logo', color: iconChoice.startsWith('#') ? iconChoice : null } });
       }
       const r = await api(`/api/transactions/${encodeURIComponent(t.id)}`, { method: 'PATCH', body: { category: chosen, applyToMerchant: s.querySelector('#always').checked } });
       closeSheet(); toast(r.updated > 1 ? `Updated ${r.updated} transactions` : 'Saved'); done();
@@ -654,79 +684,96 @@ function editTx(t, cats, done) {
 // ================= budgets =================
 async function renderBudgets() {
   renderNav('budgets');
-  const [{ groups: defs, budgets }, ov] = await Promise.all([api('/api/budgets'), api('/api/overview')]);
+  const ov = await api('/api/overview');
+  state.lastSync = ov.lastSync;
+  renderNav('budgets');
   const pace = ov.dayNum / ov.daysInMonth;
   const pacePct = Math.round(pace * 100);
-  const byKey = Object.fromEntries(ov.groups.map((g) => [g.key, g]));
-  // Every group, in a fixed order, with this month's spending and its 3-month average
-  const groups = defs.map((d) => ({ ...byKey[d.key], key: d.key, color: d.color, members: d.cats, average: d.average, limit: budgets[`group:${d.key}`] || null }));
-  const total = ov.totalBudget;
-  const spent = ov.spent;
-  const left = total - spent;
-  const statusOf = (s, lim) => (!lim ? 'none' : s >= lim ? 'over' : s / lim > pace + 0.05 ? 'ahead' : 'ok');
-  const words = (s, lim) => {
-    const st = statusOf(s, lim);
+  const COVERS = { Bills: 'Rent, utilities, subscriptions, loans', Living: 'Food, shopping, getting around, fun and the rest' };
+
+  const statusOf = (s, lim, usePace) => (!lim ? 'none' : s >= lim ? 'over' : usePace && s / lim > pace + 0.05 ? 'ahead' : 'ok');
+  const words = (s, lim, usePace) => {
+    const st = statusOf(s, lim, usePace);
     if (st === 'over') return `<span class="status over">${fmt(s - lim)} over</span>`;
     if (st === 'ahead') return `<span class="status ahead">${fmt(lim - s)} left · ahead of pace</span>`;
     if (st === 'ok') return `<span class="status ok">${fmt(lim - s)} left · on track</span>`;
-    return '<span class="status sec">No limit set</span>';
+    return '<span class="status sec">No budget set</span>';
   };
-  const moneyField = (key, value, placeholder, label) => `<label class="limit-field"><span class="limit-label">${label}</span>
-      <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="${esc(key)}" inputmode="decimal" placeholder="${placeholder}" value="${value || ''}" aria-label="${esc(label)} in dollars"></span></label>`;
+  const catRow = (c, usePace) => {
+    const pct = c.limit ? c.spent / c.limit : 0;
+    const st = statusOf(c.spent, c.limit, usePace);
+    return `<li class="${c.spent || c.limit ? '' : 'zero'}">
+      <div class="cat-line"><span class="dot" style="background:${catColor(c.category)}"></span><span class="grow">${esc(c.category)}</span>
+        <span class="num">${fmt(c.spent)}</span>${c.limit ? `<span class="num of">/ ${fmt(c.limit)}</span>` : ''}</div>
+      ${c.limit ? `<div class="mini-bar ${st}"><span style="width:${Math.min(pct, 1) * 100}%"></span></div>` : ''}</li>`;
+  };
 
-  const groupCard = (g) => {
-    const st = statusOf(g.spent, g.limit);
+  const bucketCard = (b) => {
+    const usePace = b.pace && ov.isCurrent;
+    const gs = ov.groups.filter((g) => g.bucket === b.key);
+    // Bills ring shows categories; Living ring shows groups
+    const segments = b.key === 'Bills'
+      ? gs.flatMap((g) => g.cats).filter((c) => c.spent > 0).map((c) => ({ value: c.spent, color: catColor(c.category) }))
+      : gs.filter((g) => g.spent > 0).map((g) => ({ value: g.spent, color: g.color }));
+    const st = statusOf(b.spent, b.limit, usePace);
+    const left = (b.limit || 0) - b.spent;
+    return `<section class="card bucket">
+      <div class="hero-ring small-ring">
+        ${ring({ size: 168, stroke: 14, limit: b.limit || b.spent || 1, segments, pace: b.limit && usePace ? pace : null,
+          track: st === 'over' ? 'color-mix(in srgb, var(--neg) 30%, var(--raised))' : 'var(--raised)' })}
+        <div class="ring-center">
+          ${b.limit ? `<div class="small sec">${left >= 0 ? 'Left' : 'Over'}</div>
+            <div class="ring-fig num ${left < 0 ? 'neg' : ''}" data-count="${Math.abs(left)}">${fmt(Math.abs(left))}</div>
+            <div class="meta">of ${fmt(b.limit)}</div>`
+          : `<div class="small sec">Spent</div><div class="ring-fig num" data-count="${b.spent}">${fmt(b.spent)}</div>`}
+        </div>
+      </div>
+      <div class="bucket-side">
+        <div class="bname"><span class="dot" style="background:${b.color}"></span>${esc(b.key)} budget</div>
+        <div class="meta" style="margin:2px 0 8px">${COVERS[b.key]}</div>
+        <div class="gcard-fig"><b class="num">${fmt(b.spent)}</b> <span class="sec">spent${b.limit ? ` of ${fmt(b.limit)}` : ' this month'}</span></div>
+        ${words(b.spent, b.limit, usePace)}
+        <label class="limit-field" style="margin-top:16px"><span class="limit-label">Monthly budget</span>
+          <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="bucket:${esc(b.key)}" inputmode="decimal" placeholder="${Math.round(b.average) || 0}" value="${b.limit || ''}" aria-label="${esc(b.key)} monthly budget in dollars"></span></label>
+        <div class="meta" style="margin-top:8px">${b.average ? `Usually ${fmt(b.average)} a month · <button type="button" class="link-btn" data-use-avg="${esc(b.key)}" data-avg="${Math.ceil(b.average / 10) * 10}">use this</button>` : 'No spending in the last 3 months'}</div>
+        ${usePace && b.limit ? `<p class="pace-note"><span class="pace-key" aria-hidden="true"></span>Even pace: ${pacePct}% of the month has passed</p>` : ''}
+        ${!b.pace ? '<p class="meta" style="margin:8px 0 0">Bills land on fixed dates, so there is no pace mark here</p>' : ''}
+      </div>
+    </section>`;
+  };
+
+  const groupCard = (g, usePace) => {
+    const st = statusOf(g.spent, g.limit, usePace);
     const pct = g.limit ? Math.round((g.spent / g.limit) * 100) : null;
-    const ringColor = st === 'over' ? 'var(--neg)' : g.color;
     return `<section class="card gcard">
       <div class="gcard-top">
-        <div class="gring">${ring({ size: 72, stroke: 8, limit: g.limit || g.spent || 1, segments: [{ value: g.spent, color: ringColor }], pace: g.limit && ov.isCurrent ? pace : null })}
+        <div class="gring">${ring({ size: 64, stroke: 7, limit: g.limit || g.spent || 1, segments: [{ value: g.spent, color: st === 'over' ? 'var(--neg)' : g.color }], pace: g.limit && usePace ? pace : null })}
           <span class="gring-label num">${pct != null ? `${pct}%` : '—'}</span></div>
         <div class="grow">
           <div class="bname">${esc(g.key)}</div>
           <div class="gcard-fig"><b class="num">${fmt(g.spent)}</b>${g.limit ? ` <span class="sec">of ${fmt(g.limit)}</span>` : ' <span class="sec">spent</span>'}</div>
-          ${words(g.spent, g.limit)}
+          ${words(g.spent, g.limit, usePace)}
         </div>
       </div>
-      ${splitBar({ ...g, cats: g.cats }, ov, true)}
-      <ul class="legend-list">${g.members.map((c) => {
-        const s = (g.cats.find((x) => x.category === c) || {}).spent || 0;
-        return `<li class="${s ? '' : 'zero'}"><span class="dot" style="background:${catColor(c)}"></span><span class="grow">${esc(c)}</span><span class="num">${fmt(s)}</span></li>`;
-      }).join('')}</ul>
-      <div class="gcard-foot">${moneyField(`group:${g.key}`, g.limit, '0', 'Monthly limit')}
-        <span class="small sec">${g.average ? `Usually ${fmt(g.average)}` : 'No recent spending'}</span></div>
+      ${splitBar(g, { ...ov, isCurrent: usePace }, true)}
+      <ul class="cat-list">${g.cats.map((c) => catRow(c, usePace)).join('')}</ul>
     </section>`;
   };
 
-  const sumGroups = groups.reduce((s, g) => s + (g.limit || 0), 0);
-  const heroStatus = statusOf(spent, total);
-  const segments = groups.filter((g) => g.spent > 0).map((g) => ({ value: g.spent, color: g.color }));
+  const anyLimit = ov.buckets.some((b) => b.limit);
+  const bills = ov.groups.filter((g) => g.bucket === 'Bills');
+  const living = ov.groups.filter((g) => g.bucket === 'Living');
 
   $app.innerHTML = `${pageHead('Budgets', { sub: `${esc(monthName(ov.month))} · day ${ov.dayNum} of ${ov.daysInMonth}` })}
-    <section class="card budget-hero">
-      <div class="hero-ring">
-        ${ring({ size: 200, stroke: 16, limit: total || spent || 1, segments, pace: total && ov.isCurrent ? pace : null, track: heroStatus === 'over' ? 'color-mix(in srgb, var(--neg) 30%, var(--raised))' : 'var(--raised)' })}
-        <div class="ring-center">
-          ${total ? `<div class="small sec">${left >= 0 ? 'Left to spend' : 'Over budget'}</div>
-            <div class="ring-fig num ${left < 0 ? 'neg' : ''}" data-count="${Math.abs(left)}">${fmt(Math.abs(left))}</div>
-            <div class="meta">of ${fmt(total)}</div>`
-          : `<div class="small sec">Spent</div><div class="ring-fig num" data-count="${spent}">${fmt(spent)}</div><div class="meta">no budget yet</div>`}
-        </div>
-      </div>
-      <div class="hero-side">
-        <div class="bname">Overall budget</div>
-        <div class="gcard-fig"><b class="num">${fmt(spent)}</b> <span class="sec">spent${total ? ` of ${fmt(total)}` : ''}</span></div>
-        ${total ? words(spent, total) : ''}
-        <ul class="legend-list groups">${groups.map((g) => `<li class="${g.spent ? '' : 'zero'}"><span class="dot" style="background:${g.color}"></span><span class="grow">${esc(g.key)}</span><span class="num">${fmt(g.spent || 0)}</span></li>`).join('')}</ul>
-        ${moneyField('total', budgets.total, sumGroups ? String(Math.round(sumGroups)) : '0', 'Overall limit')}
-        ${!budgets.total && sumGroups ? `<p class="meta" style="margin:8px 0 0">Blank means the sum of your group limits, ${fmt(sumGroups)}</p>` : ''}
-        ${total && ov.isCurrent ? `<p class="pace-note"><span class="pace-key" aria-hidden="true"></span>The mark shows an even pace: ${pacePct}% of the month has passed</p>` : ''}
-        <button class="btn secondary" id="suggest" style="margin-top:16px">Fill empty limits from my averages</button>
-      </div>
-    </section>
+    <div class="buckets">${ov.buckets.map(bucketCard).join('')}</div>
+    <p class="auto-note">${icon('budgets')}<span>${anyLimit
+      ? 'Category limits are set for you: each one gets a share of its budget in proportion to what you usually spend there.'
+      : 'Set your Bills and Living budgets above. Every category below then gets its own limit automatically, based on what you usually spend.'}</span></p>
 
-    <h2 class="section-title">Groups</h2>
-    <div class="gcards">${groups.map(groupCard).join('')}</div>
+    <h2 class="section-title">Bills</h2>
+    <div class="gcards">${bills.map((g) => groupCard(g, false)).join('')}</div>
+    <h2 class="section-title">Living</h2>
+    <div class="gcards">${living.map((g) => groupCard(g, ov.isCurrent)).join('')}</div>
 
     <div class="sticky-save" id="savebar" hidden><span class="small sec">Unsaved changes</span>
       <button class="btn secondary" id="discard">Discard</button><button class="btn" id="save">Save</button></div>`;
@@ -734,16 +781,10 @@ async function renderBudgets() {
   const bar = document.getElementById('savebar');
   const markDirty = () => { if (bar.hidden) { bar.hidden = false; bar.classList.add('fade-in'); } };
   $app.querySelectorAll('input[data-b]').forEach((i) => (i.oninput = markDirty));
+  $app.querySelectorAll('[data-use-avg]').forEach((b) => (b.onclick = () => {
+    $app.querySelector(`input[data-b="bucket:${CSS.escape(b.dataset.useAvg)}"]`).value = b.dataset.avg; markDirty();
+  }));
   document.getElementById('discard').onclick = () => route();
-  document.getElementById('suggest').onclick = () => {
-    let n = 0;
-    for (const g of groups) {
-      const i = $app.querySelector(`input[data-b="group:${CSS.escape(g.key)}"]`);
-      if (i && !i.value && g.average >= 10) { i.value = Math.ceil(g.average / 10) * 10; n++; }
-    }
-    if (n) markDirty();
-    toast(n ? `Filled ${n} limits · Save to keep them` : 'Nothing to fill');
-  };
   document.getElementById('save').onclick = async () => {
     const body = {};
     $app.querySelectorAll('input[data-b]').forEach((i) => (body[i.dataset.b] = i.value ? Number(i.value) : 0));

@@ -7,16 +7,37 @@ export const CATEGORIES = [
 // Not counted as spending
 export const NON_SPEND = ['Income', 'Transfer'];
 
-// Budgets are set per group (plus one overall limit), not per category.
-export const GROUPS = [
-  { key: 'Food', color: '#d38a3a', cats: ['Dining', 'Groceries'] },
-  { key: 'Bills & housing', color: '#b8962f', cats: ['Housing', 'Bills & Utilities', 'Subscriptions', 'Loans'] },
-  { key: 'Shopping', color: '#c0628f', cats: ['Shopping', 'Home'] },
-  { key: 'Getting around', color: '#4f8fbf', cats: ['Transport', 'Travel'] },
-  { key: 'Fun', color: '#8c74c9', cats: ['Entertainment'] },
-  { key: 'Everything else', color: '#8d8d8d', cats: ['Health', 'Personal Care', 'Education', 'Services', 'Gifts & Charity', 'Fees', 'Other'] },
+// You set two budgets: Bills and Living. Every group and category inside gets an automatic
+// share of its budget, in proportion to what you usually spend there (3-month average).
+export const BUCKETS = [
+  { key: 'Bills', color: '#c9a24a', pace: false },  // paid on fixed dates, so no even-pace mark
+  { key: 'Living', color: '#7c9cff', pace: true },
 ];
-export const BUDGET_KEYS = ['total', ...GROUPS.map((g) => `group:${g.key}`)];
+export const GROUPS = [
+  { key: 'Bills & housing', bucket: 'Bills', color: '#c9a24a', cats: ['Housing', 'Bills & Utilities', 'Subscriptions', 'Loans'] },
+  { key: 'Food', bucket: 'Living', color: '#d38a3a', cats: ['Dining', 'Groceries'] },
+  { key: 'Shopping', bucket: 'Living', color: '#c0628f', cats: ['Shopping', 'Home'] },
+  { key: 'Getting around', bucket: 'Living', color: '#4f8fbf', cats: ['Transport', 'Travel'] },
+  { key: 'Fun', bucket: 'Living', color: '#8c74c9', cats: ['Entertainment'] },
+  { key: 'Everything else', bucket: 'Living', color: '#8d8d8d', cats: ['Health', 'Personal Care', 'Education', 'Services', 'Gifts & Charity', 'Fees', 'Other'] },
+];
+export const BUDGET_KEYS = BUCKETS.map((b) => `bucket:${b.key}`);
+
+/**
+ * Split each bucket's budget across its categories by average spend.
+ * limits: { 'bucket:Living': 2000 }, averages: { Dining: 400, ... } -> { Dining: 812.5, ... }
+ */
+export function allocate(limits, averages) {
+  const out = {};
+  for (const b of BUCKETS) {
+    const L = limits[`bucket:${b.key}`];
+    if (!L) continue;
+    const cats = GROUPS.filter((g) => g.bucket === b.key).flatMap((g) => g.cats);
+    const sum = cats.reduce((s, c) => s + Math.max(averages[c] || 0, 0), 0);
+    for (const c of cats) out[c] = sum ? (L * Math.max(averages[c] || 0, 0)) / sum : L / cats.length;
+  }
+  return out;
+}
 
 const SUBSCRIPTION_RE = /netflix|spotify|hulu|disney|youtube|apple\.com\/bill|icloud|google \*(storage|one)|chatgpt|openai|anthropic|claude|adobe|prime video|amazon prime|max\.com|hbo|paramount|peacock|audible|patreon|github|notion|dropbox|microsoft 365|xbox|playstation|nintendo|crunchyroll/i;
 

@@ -1,5 +1,5 @@
 import { all, first, getSettings, localDate, monthOf, nowIso } from './db.js';
-import { overview, spendByCategory, recurring, groupSpend } from './insights.js';
+import { overview, spendByCategory, recurring, budgetModel } from './insights.js';
 
 const money = (n) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -52,10 +52,10 @@ export async function checkAlerts(env, added) {
     const month = monthOf(localDate(env));
     const budgets = await all(db, 'SELECT category, monthly_limit FROM budgets WHERE monthly_limit > 0');
     const byCat = await spendByCategory(db, `${month}-01`, `${month}-31`);
-    // spent per budget key: 'total' and 'group:<name>'
-    const spent = { total: byCat.reduce((s, r) => s + r.spent, 0) };
-    for (const g of groupSpend(byCat)) spent[`group:${g.key}`] = g.spent;
-    const label = (k) => (k === 'total' ? 'Overall' : k.replace(/^group:/, ''));
+    // spent per budget key: 'bucket:Bills', 'bucket:Living'
+    const spent = {};
+    for (const b of budgetModel(byCat).buckets) spent[`bucket:${b.key}`] = b.spent;
+    const label = (k) => `${k.replace(/^bucket:/, '')} budget`;
     const lines = [];
     for (const b of budgets) {
       const used = spent[b.category] || 0;
@@ -118,9 +118,10 @@ export async function sendSummary(env, kind) {
   let html = `<p style="font-size:15px">You spent <b>${money(periodTotal)}</b> ${kind === 'weekly' ? `in the last 7 days (${start} to ${end})` : `yesterday (${end})`}.</p>`;
   if (txs.length) html += `<h3 style="font-size:15px">Biggest charges</h3>${table(txs.map((t) => row(`${esc(t.merchant)} <span style="color:#8a8a80;font-size:12px">${esc(t.date)}</span>`, money(t.amount))))}`;
 
-  const budgetRows = ov.groups.filter((g) => g.limit).map((g) => {
+  const budgetRows = [...ov.buckets, ...ov.groups].filter((g) => g.limit).map((g) => {
     const pct = g.spent / g.limit;
-    return row(esc(g.key), `${money(g.spent)} / ${money(g.limit)}`, pct >= 1 ? '#b3261e' : pct >= 0.8 ? '#9a6700' : '#2f5bd3');
+    const name = ov.buckets.includes(g) ? `<b>${esc(g.key)} budget</b>` : `&nbsp;&nbsp;${esc(g.key)}`;
+    return row(name, `${money(g.spent)} / ${money(g.limit)}`, pct >= 1 ? '#b3261e' : pct >= 0.8 ? '#9a6700' : '#2f5bd3');
   });
   html += `<h3 style="font-size:15px">This month so far: ${money(ov.spent)}${ov.totalBudget ? ` of ${money(ov.totalBudget)}` : ''}</h3>`;
   if (budgetRows.length) html += table(budgetRows);

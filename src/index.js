@@ -3,7 +3,7 @@ import { plaid } from './plaid.js';
 import { syncAll, syncItem, getItem } from './sync.js';
 import { overview, recurring, categoryAverages, netWorth } from './insights.js';
 import { checkAlerts, sendSummary, sendEmail, isMondayLocal } from './email.js';
-import { CATEGORIES, NON_SPEND, GROUPS, BUDGET_KEYS } from './categories.js';
+import { CATEGORIES, NON_SPEND, BUDGET_KEYS } from './categories.js';
 
 const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
@@ -37,7 +37,7 @@ route('GET', '/api/transactions', async (env, req, url) => {
   const limit = Math.min(Number(p.get('limit')) || 100, 500);
   const offset = Number(p.get('offset')) || 0;
   const rows = await all(env.DB,
-    `SELECT t.id, t.date, t.name, t.merchant, t.amount, t.category, t.pending, ${LOGO_SQL} AS logo, t.user_category,
+    `SELECT t.id, t.date, t.name, t.merchant, t.amount, t.category, t.pending, ${LOGO_SQL} AS logo, p.tile_color AS tile_color, t.user_category,
             t.logo IS NOT NULL AS has_logo, COALESCE(p.hide_logo, 0) AS logo_hidden,
             a.name AS account, a.mask, a.type AS account_type
      FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
@@ -62,26 +62,25 @@ route('PATCH', '/api/transactions/:id', async (env, req, url, params) => {
   return { ok: true, updated };
 });
 
-// Show or hide Plaid's logo for a merchant (the category icon is shown instead)
+// Show or hide Plaid's logo for a merchant; when hidden, the category icon is shown on tile_color
 route('PUT', '/api/merchant-logo', async (env, req) => {
-  const { merchant, hide } = await req.json();
+  const { merchant, hide, color } = await req.json();
   if (!merchant) return json({ error: 'merchant is required' }, 400);
-  await env.DB.prepare('INSERT INTO merchant_prefs (merchant, hide_logo) VALUES (?, ?) ON CONFLICT(merchant) DO UPDATE SET hide_logo=excluded.hide_logo')
-    .bind(merchant, hide ? 1 : 0).run();
+  const tile = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color : null;
+  await env.DB.prepare(
+    `INSERT INTO merchant_prefs (merchant, hide_logo, tile_color) VALUES (?, ?, ?)
+     ON CONFLICT(merchant) DO UPDATE SET hide_logo=excluded.hide_logo, tile_color=excluded.tile_color`,
+  ).bind(merchant, hide ? 1 : 0, hide ? tile : null).run();
   return { ok: true };
 });
 
 // ---------- Budgets ----------
-route('GET', '/api/budgets', async (env) => {
-  const averages = await categoryAverages(env);
-  return {
-    categories: CATEGORIES.filter((c) => !NON_SPEND.includes(c)),
-    groups: GROUPS.map((g) => ({ ...g, average: Math.round(g.cats.reduce((s, c) => s + (averages[c] || 0), 0) * 100) / 100 })),
-    // keys: 'total' and 'group:<name>'
-    budgets: Object.fromEntries((await all(env.DB, 'SELECT category, monthly_limit FROM budgets')).map((b) => [b.category, b.monthly_limit])),
-    averages,
-  };
-});
+route('GET', '/api/budgets', async (env) => ({
+  categories: CATEGORIES.filter((c) => !NON_SPEND.includes(c)),
+  // keys: 'bucket:Bills' and 'bucket:Living'; category limits are derived from these
+  budgets: Object.fromEntries((await all(env.DB, 'SELECT category, monthly_limit FROM budgets')).map((b) => [b.category, b.monthly_limit])),
+  averages: await categoryAverages(env),
+}));
 
 route('PUT', '/api/budgets', async (env, req) => {
   const body = await req.json();
