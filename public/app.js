@@ -765,6 +765,24 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) auto
 setInterval(autoSync, 5 * 60 * 1000);
 setInterval(paintSync, 60 * 1000); // keep "5 min ago" current
 
+// Card border light: tell the hovered card where the mouse is (one listener for the whole app)
+{
+  let frame = 0; let last = null;
+  document.addEventListener('pointermove', (e) => {
+    if (e.pointerType !== 'mouse') return;
+    last = e;
+    if (frame) return;
+    frame = requestAnimationFrame(() => {
+      frame = 0;
+      const card = last.target.closest?.('.card');
+      if (!card) return;
+      const r = card.getBoundingClientRect();
+      card.style.setProperty('--mx', `${last.clientX - r.left}px`);
+      card.style.setProperty('--my', `${last.clientY - r.top}px`);
+    });
+  }, { passive: true });
+}
+
 // ================= recurring =================
 async function renderRecurring() {
   const rec = await api('/api/recurring');
@@ -1141,7 +1159,13 @@ function activitySummary(el, sum, { showCats, onRange, onCat }) {
   const avgY = 6 + ih - (avgPer / max) * ih;
   const ticks = [0, Math.floor((bins.length - 1) / 2), bins.length - 1].filter((v, i, a) => a.indexOf(v) === i);
   const tickLabel = (b) => (unit === 'month' ? monthName(b.key, { month: 'short', year: '2-digit' }) : shortDay(b.start));
-  const labels = ticks.map((i, k) => `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 4}" text-anchor="${k === 0 ? 'start' : k === ticks.length - 1 ? 'end' : 'middle'}">${esc(tickLabel(bins[i]))}</text>`).join('');
+  // each date sits centered under its bar, nudged inward only if it would run past the edge
+  const labels = ticks.map((i) => {
+    const text = tickLabel(bins[i]);
+    const half = (text.length * 6.6) / 2; // 11px mono is about 6.6px a character
+    const x = Math.min(W - half, Math.max(half, i * bw + bw / 2));
+    return `<text x="${x.toFixed(1)}" y="${H - 4}" text-anchor="middle">${esc(text)}</text>`;
+  }).join('');
 
   const cats = showCats ? sum.categories.filter((c) => c.spent > 0) : [];
   const catTotal = cats.reduce((s, c) => s + c.spent, 0);
