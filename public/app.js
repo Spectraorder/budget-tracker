@@ -102,19 +102,25 @@ const logoSrc = (u) => {
   return m ? `/api/logo/${m[1][0]}/${m[2]}` : u;
 };
 
-// src -> edge color for logos that fill their whole image, '' for ones that need the white tile
+// src -> "edge color|zoom" for logos that fill their whole image, '' for ones that need the white tile
 const BLEED = new Map();
-try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem('bleed') || '{}'))) BLEED.set(k, v); } catch { /* no storage */ }
+const BLEED_KEY = 'bleed2'; // bumped when the detection changes, so logos are checked again
+try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem(BLEED_KEY) || '{}'))) BLEED.set(k, v); } catch { /* no storage */ }
 function saveBleed() {
-  try { localStorage.setItem('bleed', JSON.stringify(Object.fromEntries(BLEED))); } catch { /* no storage */ }
+  try { localStorage.setItem(BLEED_KEY, JSON.stringify(Object.fromEntries(BLEED))); } catch { /* no storage */ }
 }
+const bleedStyle = (v) => { const [color, zoom] = v.split('|'); return `--bleed:${color};--zoom:${zoom || 1.12}`; };
 
-// A logo fills its image when all four edges are opaque just inside the rounded corners
+/**
+ * A logo fills its image when all four edges are opaque just inside the corners. Some of these
+ * (Staples) have rounded corners baked in on a white matte; for those, measure how far the matte
+ * reaches into the corner and zoom just enough that it falls outside the tile's own rounded corner.
+ */
 window.logoLoaded = (img) => {
   const src = img.getAttribute('src');
-  let color = BLEED.get(src);
-  if (color === undefined) {
-    color = '';
+  let v = BLEED.get(src);
+  if (v === undefined) {
+    v = '';
     try {
       const n = 48;
       const c = document.createElement('canvas');
@@ -127,14 +133,31 @@ window.logoLoaded = (img) => {
       const edges = [px(m, e), px(m, n - 1 - e), px(e, m), px(n - 1 - e, m), px(5, 5), px(n - 6, 5), px(5, n - 6), px(n - 6, n - 6)];
       if (edges.every((p) => p[3] > 240)) {
         const [r, g, b] = edges[0];
-        color = `rgb(${r},${g},${b})`;
+        const near = (p) => p[3] > 200 && Math.abs(p[0] - r) + Math.abs(p[1] - g) + Math.abs(p[2] - b) < 90;
+        // walk in from each corner along the diagonal until the logo's own color starts
+        let k = 0;
+        const corners = [[0, 0, 1, 1], [n - 1, 0, -1, 1], [0, n - 1, 1, -1], [n - 1, n - 1, -1, -1]];
+        for (const [cx, cy, sx, sy] of corners) {
+          let j = 0;
+          while (j < n / 2 && !near(px(cx + sx * j, cy + sy * j))) j++;
+          k = Math.max(k, j);
+        }
+        // depth of the matte along the diagonal, as a share of the side; the tile's corner hides 0.115
+        const depth = (k * Math.SQRT2) / n;
+        const zoom = depth > 0.12 ? Math.min(1.45, 0.592 / (Math.SQRT1_2 - depth) + 0.04) : 1.12;
+        v = `rgb(${r},${g},${b})|${Math.max(1.12, zoom).toFixed(2)}`;
       }
     } catch { /* cross-origin image: keep the white tile */ }
-    BLEED.set(src, color);
+    BLEED.set(src, v);
     saveBleed();
   }
   const t = img.parentNode;
-  if (color && t?.classList.contains('logo')) { t.classList.add('bleed'); t.style.setProperty('--bleed', color); }
+  if (v && t?.classList.contains('logo')) {
+    t.classList.add('bleed');
+    const [color, zoom] = v.split('|');
+    t.style.setProperty('--bleed', color);
+    t.style.setProperty('--zoom', zoom || 1.12);
+  }
 };
 
 function tile(t) {
@@ -151,7 +174,7 @@ function tile(t) {
   if (t.logo) {
     const src = logoSrc(t.logo);
     const known = BLEED.get(src);
-    return `<div class="tile logo${known ? ' bleed' : ''}"${known ? ` style="--bleed:${known}"` : ''}><img src="${esc(src)}" alt="" loading="lazy" onload="logoLoaded(this)" onerror="this.parentNode.classList.remove('logo');this.remove()"></div>`;
+    return `<div class="tile logo${known ? ' bleed' : ''}"${known ? ` style="${bleedStyle(known)}"` : ''}><img src="${esc(src)}" alt="" loading="lazy" onload="logoLoaded(this)" onerror="this.parentNode.classList.remove('logo');this.remove()"></div>`;
   }
   if (t.category) {
     const c = catColor(t.category);

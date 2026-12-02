@@ -264,7 +264,7 @@ aside#side { display: none; }
 .tile.logo { background: #ffffff; }
 /* Full-bleed icons (app-icon style images) fill the tile; scaling crops their own rounded corners */
 .tile.full, .tile.logo.bleed { background: var(--bleed, var(--raised)); }
-.tile.logo.bleed img { transform: scale(1.12); }
+.tile.logo.bleed img { transform: scale(var(--zoom, 1.12)); }
 .icon-url { width: 100%; margin-top: 12px; font-family: var(--mono); font-size: 13px; }
 .tile.solid { color: #ffffff; }
 .tile.solid .i { width: 18px; height: 18px; stroke-width: 1.75; }
