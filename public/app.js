@@ -190,11 +190,24 @@ function toast(msg) {
 }
 
 async function api(path, opts = {}) {
-  const res = await fetch(path, {
-    method: opts.method || 'GET',
-    headers: { Authorization: `Bearer ${store.get('pw') || ''}`, 'Content-Type': 'application/json' },
-    body: opts.body ? JSON.stringify(opts.body) : undefined,
-  });
+  let res;
+  try {
+    res = await fetch(path, {
+      method: opts.method || 'GET',
+      headers: { Authorization: `Bearer ${store.get('pw') || ''}`, 'Content-Type': 'application/json' },
+      body: opts.body ? JSON.stringify(opts.body) : undefined,
+    });
+  } catch (e) {
+    // Behind Cloudflare Access an expired sign-in turns requests into a redirect to the login page,
+    // which a fetch can't follow: reload so the page itself goes to that login (at most once a minute)
+    let last = 0;
+    try { last = Number(sessionStorage.getItem('access-reload')) || 0; } catch { /* no storage */ }
+    if (navigator.onLine && Date.now() - last > 60000) {
+      try { sessionStorage.setItem('access-reload', String(Date.now())); } catch { /* no storage */ }
+      location.reload();
+    }
+    throw e;
+  }
   if (res.status === 401) { store.set('pw', null); renderLogin(); throw new Error('Wrong password'); }
   const data = await res.json();
   if (!res.ok) throw new Error(data.error || res.statusText);
@@ -2186,7 +2199,14 @@ async function renderSettings() {
 
 // ================= router =================
 async function route() {
-  if (!store.get('pw')) return renderLogin();
+  if (!store.get('pw')) {
+    // Signed in through Cloudflare Access? Then the server already knows it's you: no password needed
+    try {
+      const r = await fetch('/api/status', { headers: { Authorization: 'Bearer ' } });
+      if (r.ok) store.set('pw', 'cloudflare-access');
+    } catch { /* not reachable: fall through to the password screen */ }
+    if (!store.get('pw')) return renderLogin();
+  }
   closeSheet(true);
   closeHub();
   window.onresize = null;

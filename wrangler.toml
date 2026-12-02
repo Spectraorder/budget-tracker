@@ -20,6 +20,10 @@ preview_database_id = "00000000-0000-0000-0000-000000000000"
 PLAID_ENV = "production"      # sandbox | production
 TIMEZONE = "America/New_York"
 ALERT_EMAIL = "you@example.com"   # where alerts and summaries go
+# Cloudflare Access in front of the app: a valid Access sign-in replaces the app password.
+# (Identifiers, not secrets: from the Worker's Access tab.) Local dev has no Access, so it still asks.
+ACCESS_TEAM_DOMAIN = "<your-team>.cloudflareaccess.com"
+ACCESS_AUD = "<your-access-aud>"
 
 # Secrets: set with  npx wrangler secret put NAME  (locally they live in .dev.vars)
 #   PLAID_CLIENT_ID, PLAID_SECRET  - from dashboard.plaid.com/developers/keys

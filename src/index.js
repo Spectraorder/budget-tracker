@@ -9,7 +9,39 @@ const json = (data, status = 200) => new Response(JSON.stringify(data), {
   status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
 });
 
+// ---- Cloudflare Access ----
+// When the app sits behind Cloudflare Access, every request carries a pass Access signed
+// (Cf-Access-Jwt-Assertion). A valid pass for this app proves who you are, so no app password is
+// needed. Checked: signature (Access's public keys), audience (this app), issuer and expiry.
+const b64u = (s) => Uint8Array.from(atob(s.replace(/-/g, '+').replace(/_/g, '/') + '==='.slice((s.length + 3) % 4)), (c) => c.charCodeAt(0));
+let accessKeys = { at: 0, keys: [] };
+async function accessKey(env, kid) {
+  if (!accessKeys.keys.some((k) => k.kid === kid) || Date.now() - accessKeys.at > 3600e3) {
+    const r = await fetch(`https://${env.ACCESS_TEAM_DOMAIN}/cdn-cgi/access/certs`);
+    accessKeys = { at: Date.now(), keys: (await r.json()).keys || [] };
+  }
+  const jwk = accessKeys.keys.find((k) => k.kid === kid);
+  return jwk ? crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']) : null;
+}
+async function accessUser(req, env) {
+  if (!env.ACCESS_AUD || !env.ACCESS_TEAM_DOMAIN) return null;
+  const token = req.headers.get('Cf-Access-Jwt-Assertion');
+  if (!token) return null;
+  try {
+    const [h, p, s] = token.split('.');
+    const header = JSON.parse(new TextDecoder().decode(b64u(h)));
+    const claims = JSON.parse(new TextDecoder().decode(b64u(p)));
+    const key = await accessKey(env, header.kid);
+    if (!key) return null;
+    const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64u(s), new TextEncoder().encode(`${h}.${p}`));
+    const aud = [].concat(claims.aud || []);
+    if (!ok || !aud.includes(env.ACCESS_AUD) || claims.iss !== `https://${env.ACCESS_TEAM_DOMAIN}` || claims.exp * 1000 < Date.now()) return null;
+    return claims.email || claims.sub || 'access';
+  } catch { return null; }
+}
+
 async function authorized(req, env) {
+  if (await accessUser(req, env)) return true;
   const expected = env.APP_PASSWORD || '';
   const got = (req.headers.get('Authorization') || '').replace(/^Bearer /, '');
   if (!expected || got.length !== expected.length) return false;
