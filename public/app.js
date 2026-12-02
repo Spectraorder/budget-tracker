@@ -1263,17 +1263,11 @@ function pickRange(onApply) {
     <div class="rp-cal"></div>
     <div class="rp-days small sec"></div>
     <div style="display:flex;gap:8px;margin-top:16px"><button class="btn secondary" id="cancel" style="flex:1">Cancel</button><button class="btn" id="apply" style="flex:2"></button></div>`);
+  const cal = s.querySelector('.rp-cal');
 
-  const paint = () => {
-    // the range as it would be with the hovered day, while choosing the second end
-    let a = from; let b = to;
-    if (hover && editing === 'to' && from) { a = from; b = hover; }
-    if (a && b && a > b) [a, b] = [b, a];
-    s.querySelectorAll('.rp-end').forEach((e) => {
-      const which = e.dataset.end;
-      e.classList.toggle('on', which === editing);
-      e.querySelector('b').textContent = (which === 'from' ? from : to) ? longDay(which === 'from' ? from : to) : 'Pick a day';
-    });
+  // The month grid is built once per month; picking and hovering only change classes on it,
+  // so the band and circles ease instead of the whole calendar redrawing.
+  const buildMonth = () => {
     const [y, m] = view.split('-').map(Number);
     const lead = new Date(y, m - 1, 1).getDay();
     const dim = new Date(y, m, 0).getDate();
@@ -1281,42 +1275,65 @@ function pickRange(onApply) {
     for (let i = 0; i < lead; i++) cells += '<span aria-hidden="true"></span>';
     for (let d = 1; d <= dim; d++) {
       const iso = `${view}-${String(d).padStart(2, '0')}`;
-      const inRange = a && b && iso >= a && iso <= b;
-      const cls = [inRange ? 'in' : '', iso === a ? 'start' : '', iso === b ? 'end' : '', iso === today ? 'today' : ''].filter(Boolean).join(' ');
-      cells += `<button type="button" class="${cls}" data-day="${iso}" ${iso > today ? 'disabled' : ''} aria-pressed="${iso === from || iso === to}" aria-label="${esc(longDay(iso))}"><span>${d}</span></button>`;
+      cells += `<button type="button" data-day="${iso}" class="${iso === today ? 'today' : ''}" ${iso > today ? 'disabled' : ''} aria-label="${esc(longDay(iso))}"><span>${d}</span></button>`;
     }
-    s.querySelector('.rp-cal').innerHTML = `
+    cal.innerHTML = `
       <div class="rp-head">
         <button type="button" class="icon-btn" data-step="-1" aria-label="Previous month">${icon('left')}</button>
         <b>${esc(monthName(view))}</b>
         <button type="button" class="icon-btn" data-step="1" aria-label="Next month" ${view >= today.slice(0, 7) ? 'disabled' : ''}>${icon('right')}</button>
       </div>
       <div class="rp-grid">${['S', 'M', 'T', 'W', 'T', 'F', 'S'].map((w) => `<span class="rp-wd" aria-hidden="true">${w}</span>`).join('')}${cells}</div>`;
-    const days = a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1 : 0;
-    s.querySelector('.rp-days').textContent = days ? `${days} day${days > 1 ? 's' : ''}` : editing === 'to' ? 'Now pick the last day' : 'Pick the first day';
-    const apply = s.querySelector('#apply');
-    apply.disabled = !(from && to);
-    apply.textContent = from && to ? `Show ${from === to ? shortDay(from) : `${shortDay(a)} – ${shortDay(b)}`}` : 'Show';
-
-    s.querySelectorAll('[data-step]').forEach((btn) => (btn.onclick = () => { view = addMonthStr(view, Number(btn.dataset.step)); paint(); }));
-    s.querySelectorAll('[data-day]').forEach((btn) => {
+    cal.querySelectorAll('[data-step]').forEach((btn) => (btn.onclick = () => { view = addMonthStr(view, Number(btn.dataset.step)); buildMonth(); }));
+    cal.querySelectorAll('[data-day]').forEach((btn) => {
       btn.onclick = () => {
         const d = btn.dataset.day;
-        if (editing === 'from') { from = d; if (to && to < d) to = null; editing = 'to'; }
-        else { if (from && d < from) { to = from; from = d; } else to = d; editing = 'from'; }
-        hover = null; paint();
+        if (editing === 'from') { from = d; to = null; editing = 'to'; } // a new start clears the end
+        else { if (d < from) { to = from; from = d; } else to = d; editing = 'from'; }
+        hover = null; mark();
       };
-      btn.onpointerenter = () => { if (editing === 'to' && from && hover !== btn.dataset.day) { hover = btn.dataset.day; paint(); } };
+      btn.onpointerenter = () => { if (editing === 'to' && from && hover !== btn.dataset.day) { hover = btn.dataset.day; mark(); } };
     });
+    mark();
   };
+
+  // Classes only: the range band, its two ends, and the preview while choosing the last day
+  const mark = () => {
+    const previewing = editing === 'to' && from && !to && hover;
+    let a = from; let b = to || (previewing ? hover : null);
+    if (a && b && a > b) [a, b] = [b, a];
+    cal.querySelectorAll('[data-day]').forEach((btn) => {
+      const d = btn.dataset.day;
+      btn.classList.toggle('in', Boolean(a && b && d >= a && d <= b && a !== b));
+      btn.classList.toggle('start', d === a && Boolean(b) && a !== b);
+      btn.classList.toggle('end', d === b && Boolean(a) && a !== b);
+      btn.classList.toggle('picked', d === from || d === to);
+      btn.classList.toggle('preview', Boolean(previewing) && d === hover);
+      btn.setAttribute('aria-pressed', String(d === from || d === to));
+    });
+    s.querySelectorAll('.rp-end').forEach((e) => {
+      const which = e.dataset.end;
+      const val = which === 'from' ? from : to;
+      e.classList.toggle('on', which === editing);
+      e.querySelector('b').textContent = val ? longDay(val) : which === 'to' && previewing ? longDay(hover) : 'Pick a day';
+      e.querySelector('b').classList.toggle('muted', !val);
+    });
+    const days = a && b ? Math.round((Date.parse(b) - Date.parse(a)) / 864e5) + 1 : 0;
+    s.querySelector('.rp-days').textContent = days && to ? `${days} day${days > 1 ? 's' : ''}` : days ? `${days} day${days > 1 ? 's' : ''} · tap to choose the last day` : editing === 'to' ? 'Now pick the last day' : 'Pick the first day';
+    const apply = s.querySelector('#apply');
+    apply.disabled = !(from && to);
+    let x = from; let z = to;
+    if (x && z && x > z) [x, z] = [z, x];
+    apply.textContent = from && to ? `Show ${x === z ? shortDay(x) : `${shortDay(x)} – ${shortDay(z)}`}` : 'Show';
+  };
+
   s.querySelectorAll('.rp-end').forEach((e) => (e.onclick = () => {
     editing = e.dataset.end;
     const d = editing === 'from' ? from : to;
-    if (d) view = d.slice(0, 7);
-    paint();
+    if (d && d.slice(0, 7) !== view) { view = d.slice(0, 7); buildMonth(); } else mark();
   }));
-  s.querySelector('.rp-cal').onpointerleave = () => { if (hover) { hover = null; paint(); } };
-  paint();
+  cal.onpointerleave = () => { if (hover) { hover = null; mark(); } };
+  buildMonth();
   s.querySelector('#cancel').onclick = () => closeSheet();
   s.querySelector('#apply').onclick = () => {
     if (!from || !to) return;
