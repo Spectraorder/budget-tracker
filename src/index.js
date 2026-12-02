@@ -34,8 +34,8 @@ const TX_SORTS = {
 };
 const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 
-route('GET', '/api/transactions', async (env, req, url) => {
-  const p = url.searchParams;
+// The WHERE clause shared by the transaction list and its summary
+function txFilters(p) {
   const where = ['1=1'];
   const args = [];
   if (p.get('month')) { where.push('t.date >= ? AND t.date <= ?'); args.push(`${p.get('month')}-01`, `${p.get('month')}-31`); }
@@ -48,6 +48,12 @@ route('GET', '/api/transactions', async (env, req, url) => {
   if (p.get('account')) { where.push('t.account_id = ?'); args.push(p.get('account')); }
   if (p.get('merchant')) { where.push('LOWER(t.merchant) = LOWER(?)'); args.push(p.get('merchant')); }
   if (p.get('q')) { where.push('(t.merchant LIKE ? OR t.name LIKE ?)'); args.push(`%${p.get('q')}%`, `%${p.get('q')}%`); }
+  return { where, args, hasCategory: Boolean(p.get('category') || cats.length) };
+}
+
+route('GET', '/api/transactions', async (env, req, url) => {
+  const p = url.searchParams;
+  const { where, args } = txFilters(p);
   const limit = Math.min(Number(p.get('limit')) || 100, 500);
   const offset = Number(p.get('offset')) || 0;
   const rows = await all(env.DB,
@@ -58,6 +64,32 @@ route('GET', '/api/transactions', async (env, req, url) => {
      WHERE ${where.join(' AND ')} AND a.hidden=0 ORDER BY ${TX_SORTS[p.get('sort')] || TX_SORTS.recent} LIMIT ? OFFSET ?`,
     ...args, limit + 1, offset);
   return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
+});
+
+// Totals and a day-by-day series for whatever the Activity page is filtered to.
+// Without a category filter, "out" is spending (no transfers or card payments) and "in" is income.
+route('GET', '/api/transactions/summary', async (env, req, url) => {
+  const p = url.searchParams;
+  const { where, args, hasCategory } = txFilters(p);
+  const base = `FROM transactions t JOIN accounts a ON a.account_id=t.account_id WHERE ${where.join(' AND ')} AND a.hidden=0`;
+  const out = hasCategory ? 't.amount > 0' : `t.amount > 0 AND t.category NOT IN ('Income','Transfer')`;
+  const inn = hasCategory ? 't.amount < 0' : `t.amount < 0 AND t.category = 'Income'`;
+  const [days, cats, span] = await Promise.all([
+    all(env.DB, `SELECT t.date, ROUND(SUM(CASE WHEN ${out} THEN t.amount ELSE 0 END), 2) AS out,
+                   ROUND(SUM(CASE WHEN ${inn} THEN -t.amount ELSE 0 END), 2) AS inn, COUNT(*) AS n
+                 ${base} GROUP BY t.date ORDER BY t.date`, ...args),
+    all(env.DB, `SELECT t.category, ROUND(SUM(t.amount), 2) AS spent ${base} AND ${out} GROUP BY t.category ORDER BY spent DESC`, ...args),
+    first(env.DB, `SELECT MIN(t.date) AS first, MAX(t.date) AS last, COUNT(*) AS n ${base}`, ...args),
+  ]);
+  return {
+    from: isDate(p.get('from')) ? p.get('from') : span?.first || null,
+    to: isDate(p.get('to')) ? p.get('to') : localDate(env),
+    count: span?.n || 0,
+    out: Math.round(days.reduce((s, d) => s + d.out, 0) * 100) / 100,
+    in: Math.round(days.reduce((s, d) => s + d.inn, 0) * 100) / 100,
+    days: days.map((d) => ({ date: d.date, out: d.out, in: d.inn, n: d.n })),
+    categories: cats,
+  };
 });
 
 route('PATCH', '/api/transactions/:id', async (env, req, url, params) => {

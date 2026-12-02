@@ -561,9 +561,13 @@ function splitBar(g, thick = false) {
     left += w;
     return s;
   }).join('');
-  const limitMark = over ? `<span class="limit-mark" style="left:${(g.limit / denom) * 100}%"></span>` : '';
+  // Over budget: a tick where the limit falls, and the part past it striped red
+  const at = over ? (g.limit / denom) * 100 : 0;
+  const limitMark = over ? `<span class="over-zone" style="left:${at}%" title="Over budget by ${fmt(g.spent - g.limit)}"></span>
+    <span class="limit-mark" style="left:${at}%" title="Budget limit ${fmt(g.limit)}"></span>` : '';
   return `<div class="split ${thick ? 'thick' : ''} ${over ? 'is-over' : ''}" role="img" aria-label="${esc(g.key)}: ${fmt(g.spent)} of ${fmt(g.limit || 0)}">
-    ${segs}${limitMark}</div>`;
+    ${segs}${limitMark}</div>
+    ${over && thick ? `<div class="over-key"><i aria-hidden="true"></i>Over budget by ${fmt(g.spent - g.limit)}</div>` : ''}`;
 }
 
 /** Donut ring. segments: [{ value, color }]; limit sets a full circle. */
@@ -976,16 +980,31 @@ async function renderActivity(params) {
           ${icon('sort', 'lead')}<span class="ellipsis">${esc(sortLabel)}</span>${icon('chevron', 'chev')}</button>
       </div>
     </div>
+    <section class="card act-sum fade-in" id="summary" aria-live="polite"></section>
     <div id="list" class="fade-in"></div><div id="more" style="margin-top:16px"></div>`;
+
+  // Summary card: totals, a bar chart over the range, and the split by category.
+  // Clicking a bar narrows the dates to that day, week or month; clicking a category narrows the filter.
+  let summarySeq = 0;
+  const loadSummary = async () => {
+    const seq = ++summarySeq;
+    const el = document.getElementById('summary');
+    const sum = await api(`/api/transactions/summary?${filterQuery()}`);
+    if (seq !== summarySeq || !el.isConnected) return;
+    activitySummary(el, sum, {
+      showCats: !merchant && (!state.cat || set) && sum.categories.length > 1,
+      onRange: (from, to, label) => { state.range = { key: 'custom', from, to, label }; rerender(); },
+      onCat: (c) => { state.cat = c; rerender(); },
+    });
+  };
 
   const byDate = state.sort === 'recent' || state.sort === 'oldest';
   let offset = 0;
   let rowsById = {};
   let lastDate = '';
-  const load = async (reset) => {
-    const list = document.getElementById('list');
-    if (reset) { offset = 0; rowsById = {}; lastDate = ''; list.innerHTML = ''; }
-    const qs = new URLSearchParams({ limit: 60, offset, sort: state.sort });
+  // The same filters drive the list and the summary above it
+  const filterQuery = () => {
+    const qs = new URLSearchParams();
     const { from, to } = rangeQuery();
     if (from) qs.set('from', from);
     if (to) qs.set('to', to);
@@ -995,6 +1014,14 @@ async function renderActivity(params) {
       else if (state.cat) qs.set('category', state.cat);
       if (state.q) qs.set('q', state.q);
     }
+    return qs;
+  };
+  const load = async (reset) => {
+    const list = document.getElementById('list');
+    if (reset) { offset = 0; rowsById = {}; lastDate = ''; list.innerHTML = ''; }
+    const qs = filterQuery();
+    qs.set('limit', 60); qs.set('offset', offset); qs.set('sort', state.sort);
+    if (reset) loadSummary();
     const { rows, hasMore } = await api(`/api/transactions?${qs}`);
     offset += rows.length;
     if (!rows.length && reset) list.innerHTML = '<section class="card empty">No transactions</section>';
@@ -1049,6 +1076,110 @@ async function renderActivity(params) {
     onPick: (v) => { state.sort = v; rerender(); },
   });
   await load(true);
+}
+
+/**
+ * Activity summary: money out (and in), count and daily average, then bars over the range.
+ * Up to ~2 months the bars are days, up to ~1 year weeks, beyond that months.
+ */
+function activitySummary(el, sum, { showCats, onRange, onCat }) {
+  if (!sum.count || !sum.from) { el.hidden = true; return; }
+  el.hidden = false;
+  const DAY = 864e5;
+  const from = new Date(`${sum.from}T12:00:00`);
+  const to = new Date(`${(sum.to < sum.from ? sum.from : sum.to)}T12:00:00`);
+  const spanDays = Math.round((to - from) / DAY) + 1;
+  const unit = spanDays <= 62 ? 'day' : spanDays <= 370 ? 'week' : 'month';
+  // money in matters only when nothing goes out (e.g. filtered to Income)
+  const useIn = sum.out === 0 && sum.in > 0;
+  const val = (d) => (useIn ? d.in : d.out);
+
+  // buckets covering the whole range, so quiet days show as gaps
+  const keyOf = (iso) => {
+    if (unit === 'day') return iso;
+    if (unit === 'month') return iso.slice(0, 7);
+    const d = new Date(`${iso}T12:00:00`); d.setDate(d.getDate() - ((d.getDay() + 6) % 7)); return isoDay(d); // Monday
+  };
+  const bins = [];
+  const seen = new Map();
+  for (let d = new Date(from); d <= to; d.setDate(d.getDate() + 1)) {
+    const k = keyOf(isoDay(d));
+    if (!seen.has(k)) { const b = { key: k, start: isoDay(d), end: isoDay(d), v: 0, n: 0 }; seen.set(k, b); bins.push(b); }
+    seen.get(k).end = isoDay(d);
+  }
+  for (const d of sum.days) { const b = seen.get(keyOf(d.date)); if (b) { b.v += val(d); b.n += d.n; } }
+
+  const total = useIn ? sum.in : sum.out;
+  const avg = total / spanDays;
+  const peak = bins.reduce((m, b) => (b.v > m.v ? b : m), bins[0]);
+  const binLabel = (b) => (unit === 'day' ? shortDay(b.start) : unit === 'week' ? `Week of ${shortDay(b.start)}` : monthName(b.key));
+  const max = Math.max(...bins.map((b) => b.v), 1);
+
+  // chart geometry
+  const W = 640; const H = 140; const padB = 20; const ih = H - padB - 6;
+  const bw = W / bins.length;
+  const gap = Math.min(4, bw * 0.25);
+  const avgPer = unit === 'day' ? avg : total / bins.length;
+  const bars = bins.map((b, i) => {
+    const h = b.v > 0 ? Math.max(2, (b.v / max) * ih) : 0;
+    return `<g class="sbar ${b === peak && b.v > 0 ? 'peak' : ''}" data-i="${i}">
+      <rect class="hit" x="${(i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H - padB}" fill="transparent"/>
+      ${h ? `<rect x="${(i * bw + gap / 2).toFixed(1)}" y="${(6 + ih - h).toFixed(1)}" width="${Math.max(1, bw - gap).toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(3, (bw - gap) / 2).toFixed(1)}"/>` : ''}
+    </g>`;
+  }).join('');
+  const avgY = 6 + ih - (avgPer / max) * ih;
+  const ticks = [0, Math.floor((bins.length - 1) / 2), bins.length - 1].filter((v, i, a) => a.indexOf(v) === i);
+  const tickLabel = (b) => (unit === 'month' ? monthName(b.key, { month: 'short', year: '2-digit' }) : shortDay(b.start));
+  const labels = ticks.map((i, k) => `<text x="${(i * bw + bw / 2).toFixed(1)}" y="${H - 4}" text-anchor="${k === 0 ? 'start' : k === ticks.length - 1 ? 'end' : 'middle'}">${esc(tickLabel(bins[i]))}</text>`).join('');
+
+  const cats = showCats ? sum.categories.filter((c) => c.spent > 0) : [];
+  const catTotal = cats.reduce((s, c) => s + c.spent, 0);
+  let left = 0;
+  el.innerHTML = `
+    <div class="as-figs">
+      <div><div class="small sec">${useIn ? 'Money in' : 'Spent'}</div><div class="as-fig num ${useIn ? 'pos' : ''}">${fmt(total)}</div></div>
+      <div><div class="small sec">${unit === 'day' ? 'Per day' : `Per ${unit}`}</div><div class="as-fig2 num">${fmt(avgPer)}</div></div>
+      <div><div class="small sec">Transactions</div><div class="as-fig2 num">${sum.count}</div></div>
+      ${!useIn && sum.in > 0 ? `<div><div class="small sec">Money in</div><div class="as-fig2 num pos">${fmt(sum.in)}</div></div>` : ''}
+    </div>
+    <div class="as-chart">
+      <svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="${esc(`${useIn ? 'Money in' : 'Spending'} by ${unit}, highest ${fmt(peak.v)} on ${binLabel(peak)}`)}">
+        <line x1="0" x2="${W}" y1="${6 + ih}" y2="${6 + ih}" stroke="var(--line)"/>
+        ${avgPer > 0 ? `<line class="avg" x1="0" x2="${W}" y1="${avgY.toFixed(1)}" y2="${avgY.toFixed(1)}"/>` : ''}
+        ${bars}
+      </svg>
+      <svg class="as-labels" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" aria-hidden="true">${labels}</svg>
+      <div class="chart-tip" hidden></div>
+    </div>
+    <div class="as-legend small muted"><span><i class="avg-key"></i>Average per ${unit}</span>${peak.v > 0 ? `<span>Highest: ${esc(binLabel(peak))} · ${fmt(peak.v)}</span>` : ''}</div>
+    ${cats.length ? `<div class="as-cats">
+      <div class="split thick">${cats.map((c) => { const w = (c.spent / catTotal) * 100; const s = `<span class="seg" style="left:${left}%;width:${w}%;background:${catColor(c.category)}"></span>`; left += w; return s; }).join('')}</div>
+      <div class="as-catlist">${cats.slice(0, 6).map((c) => `<button type="button" data-cat="${esc(c.category)}">${dot(c.category)}<span>${esc(c.category)}</span><b class="num">${fmt(c.spent)}</b><span class="muted">${Math.round((c.spent / catTotal) * 100)}%</span></button>`).join('')}</div>
+    </div>` : ''}`;
+
+  // hover / tap a bar for its amount; click to zoom the list into that day, week or month
+  const svg = el.querySelector('.as-chart svg');
+  const tip = el.querySelector('.chart-tip');
+  const show = (g) => {
+    const b = bins[Number(g.dataset.i)];
+    el.querySelectorAll('.sbar.on').forEach((x) => x.classList.remove('on'));
+    g.classList.add('on');
+    tip.innerHTML = `<div class="tip-date">${esc(binLabel(b))}</div><div class="tip-row"><span>${b.n} transaction${b.n === 1 ? '' : 's'}</span><b>${fmt(b.v)}</b></div>`;
+    tip.hidden = false;
+    const r = svg.getBoundingClientRect();
+    const cx = ((Number(g.dataset.i) + 0.5) / bins.length) * r.width;
+    tip.style.left = `${Math.max(0, Math.min(r.width - tip.offsetWidth, cx - tip.offsetWidth / 2))}px`;
+  };
+  el.querySelectorAll('.sbar').forEach((g) => {
+    g.addEventListener('pointerenter', () => show(g));
+    g.addEventListener('click', () => {
+      const b = bins[Number(g.dataset.i)];
+      if (!b.n) return;
+      onRange(b.start, b.end, unit === 'day' ? shortDay(b.start) : unit === 'week' ? `${shortDay(b.start)} – ${shortDay(b.end)}` : monthName(b.key));
+    });
+  });
+  svg.addEventListener('pointerleave', () => { tip.hidden = true; el.querySelectorAll('.sbar.on').forEach((x) => x.classList.remove('on')); });
+  el.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => onCat(b.dataset.cat)));
 }
 
 /** Custom date range: two date fields in a sheet. */

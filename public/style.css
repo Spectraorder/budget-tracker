@@ -344,6 +344,13 @@ aside#side { display: none; }
 .split .seg + .seg { box-shadow: -1.5px 0 0 var(--card); }
 .split.is-over { box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--neg) 60%, transparent); }
 .split .limit-mark { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--neg); border-radius: 1px; }
+/* Past the limit: the colors are dimmed and striped red, so overspending reads at a glance */
+.split .over-zone {
+  position: absolute; top: 0; bottom: 0; right: 0; border-radius: 0 6px 6px 0;
+  background: repeating-linear-gradient(135deg, var(--neg) 0 2px, transparent 2px 6px), color-mix(in srgb, var(--card) 55%, transparent);
+}
+.over-key { display: flex; align-items: center; gap: 6px; margin-top: 8px; font-size: 12px; line-height: 16px; color: var(--neg); }
+.over-key i { width: 16px; height: 8px; border-radius: 2px; background: repeating-linear-gradient(135deg, var(--neg) 0 2px, transparent 2px 6px), var(--raised); }
 
 /* ---------- rings ---------- */
 .ring { display: block; overflow: visible; }
@@ -575,6 +582,45 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .notice { display: flex; align-items: center; gap: 12px; padding: 12px 16px; margin-bottom: 16px; border-radius: 12px; background: var(--card); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--neg) 35%, transparent); }
 .notice .i { color: var(--neg); }
 .notice .grow { flex: 1; min-width: 0; }
+/* ---------- Activity summary ---------- */
+.act-sum { padding: 20px; margin-bottom: 20px; }
+.act-sum[hidden] { display: none; }
+.as-figs { display: flex; flex-wrap: wrap; gap: 8px 32px; align-items: flex-end; }
+.as-fig { font-family: var(--mono); font-size: 28px; line-height: 34px; font-weight: 500; font-variant-numeric: tabular-nums; }
+.as-fig2 { font-family: var(--mono); font-size: 17px; line-height: 24px; font-weight: 500; color: var(--ink); font-variant-numeric: tabular-nums; }
+.as-chart { position: relative; margin-top: 16px; height: 140px; }
+.as-chart svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+.as-labels text { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
+.as-chart .sbar rect:not(.hit) { fill: color-mix(in srgb, var(--accent) 55%, transparent); transition: fill 120ms var(--ease); }
+.as-chart .sbar.peak rect:not(.hit) { fill: var(--accent); }
+.as-chart .sbar.on rect:not(.hit) { fill: var(--accent-text); }
+.as-chart .sbar { cursor: pointer; }
+.as-chart .avg { stroke: var(--ink-3); stroke-dasharray: 3 4; stroke-width: 1; vector-effect: non-scaling-stroke; }
+.as-chart .chart-tip { top: -8px; transform: translateY(-100%); pointer-events: none; }
+.as-legend { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.as-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.avg-key { width: 14px; border-top: 1px dashed var(--ink-3); display: inline-block; }
+.as-cats { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
+.as-cats .split.thick { margin-top: 0; }
+.as-catlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 16px; margin-top: 12px; }
+.as-catlist button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 40px; align-items: center; gap: 8px; padding: 6px 8px; margin: 0 -8px; border-radius: 8px; font-size: 14px; text-align: left; transition: background-color 150ms var(--ease); }
+.as-catlist button:hover { background: var(--raised); }
+.as-catlist b { font-weight: 500; font-size: 13px; font-family: var(--mono); }
+.as-catlist .muted { text-align: right; font-size: 12px; }
+@media (max-width: 480px) {
+  .act-sum { padding: 16px; }
+  .as-fig { font-size: 24px; line-height: 30px; }
+  .as-figs { gap: 8px 20px; }
+  .as-chart { height: 112px; }
+}
+
+/* Recurring: the charges for the picked day slide in one after another */
+.cal-day .rows > *, .cal-day .cal-none { animation: rise 260ms var(--ease) both; }
+.cal-day .rows > :nth-child(2) { animation-delay: 40ms; }
+.cal-day .rows > :nth-child(3) { animation-delay: 80ms; }
+.cal-day .rows > :nth-child(n+4) { animation-delay: 120ms; }
+.cal-day-head { animation: fade 200ms var(--ease) both; }
+
 /* ---------- Overview income card ---------- */
 .inc-fig { font-family: var(--mono); font-size: 24px; line-height: 32px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .inc-fig.muted { color: var(--ink-3); }
