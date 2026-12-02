@@ -1,0 +1,229 @@
+import { ensureSchema, all, first, getSettings, DEFAULT_SETTINGS, nowIso, batchChunks, localDate } from './db.js';
+import { plaid } from './plaid.js';
+import { syncAll, syncItem, getItem } from './sync.js';
+import { overview, recurring, categoryAverages, netWorth } from './insights.js';
+import { checkAlerts, sendSummary, sendEmail, isMondayLocal } from './email.js';
+import { CATEGORIES, NON_SPEND } from './categories.js';
+
+const json = (data, status = 200) => new Response(JSON.stringify(data), {
+  status, headers: { 'Content-Type': 'application/json', 'Cache-Control': 'no-store' },
+});
+
+async function authorized(req, env) {
+  const expected = env.APP_PASSWORD || '';
+  const got = (req.headers.get('Authorization') || '').replace(/^Bearer /, '');
+  if (!expected || got.length !== expected.length) return false;
+  const enc = new TextEncoder();
+  return crypto.subtle.timingSafeEqual(enc.encode(got), enc.encode(expected));
+}
+
+const routes = [];
+const route = (method, pattern, handler) => routes.push({ method, re: new RegExp(`^${pattern.replace(/:(\w+)/g, '(?<$1>[^/]+)')}$`), handler });
+
+// ---------- Overview / insights ----------
+route('GET', '/api/overview', (env, req, url) => overview(env, url.searchParams.get('month')));
+route('GET', '/api/recurring', (env) => recurring(env));
+
+// ---------- Transactions ----------
+route('GET', '/api/transactions', async (env, req, url) => {
+  const p = url.searchParams;
+  const where = ['1=1'];
+  const args = [];
+  if (p.get('month')) { where.push('t.date >= ? AND t.date <= ?'); args.push(`${p.get('month')}-01`, `${p.get('month')}-31`); }
+  if (p.get('category')) { where.push('t.category = ?'); args.push(p.get('category')); }
+  if (p.get('account')) { where.push('t.account_id = ?'); args.push(p.get('account')); }
+  if (p.get('merchant')) { where.push('LOWER(t.merchant) = LOWER(?)'); args.push(p.get('merchant')); }
+  if (p.get('q')) { where.push('(t.merchant LIKE ? OR t.name LIKE ?)'); args.push(`%${p.get('q')}%`, `%${p.get('q')}%`); }
+  const limit = Math.min(Number(p.get('limit')) || 100, 500);
+  const offset = Number(p.get('offset')) || 0;
+  const rows = await all(env.DB,
+    `SELECT t.id, t.date, t.name, t.merchant, t.amount, t.category, t.pending, t.logo, t.user_category,
+            a.name AS account, a.mask, a.type AS account_type
+     FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+     WHERE ${where.join(' AND ')} AND a.hidden=0 ORDER BY t.date DESC, t.created_at DESC LIMIT ? OFFSET ?`,
+    ...args, limit + 1, offset);
+  return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
+});
+
+route('PATCH', '/api/transactions/:id', async (env, req, url, params) => {
+  const { category, applyToMerchant } = await req.json();
+  if (!CATEGORIES.includes(category)) return json({ error: 'Unknown category' }, 400);
+  const tx = await first(env.DB, 'SELECT merchant FROM transactions WHERE id=?', params.id);
+  if (!tx) return json({ error: 'Not found' }, 404);
+  const stmts = [env.DB.prepare('UPDATE transactions SET category=?, user_category=1 WHERE id=?').bind(category, params.id)];
+  let updated = 1;
+  if (applyToMerchant && tx.merchant) {
+    stmts.push(env.DB.prepare('INSERT INTO rules (pattern, category) VALUES (?, ?) ON CONFLICT(pattern) DO UPDATE SET category=excluded.category').bind(tx.merchant, category));
+    stmts.push(env.DB.prepare('UPDATE transactions SET category=?, user_category=1 WHERE LOWER(merchant)=LOWER(?)').bind(category, tx.merchant));
+    updated = (await first(env.DB, 'SELECT COUNT(*) AS n FROM transactions WHERE LOWER(merchant)=LOWER(?)', tx.merchant)).n;
+  }
+  await env.DB.batch(stmts);
+  return { ok: true, updated };
+});
+
+// ---------- Budgets ----------
+route('GET', '/api/budgets', async (env) => ({
+  categories: CATEGORIES.filter((c) => !NON_SPEND.includes(c)),
+  budgets: Object.fromEntries((await all(env.DB, 'SELECT category, monthly_limit FROM budgets')).map((b) => [b.category, b.monthly_limit])),
+  averages: await categoryAverages(env),
+}));
+
+route('PUT', '/api/budgets', async (env, req) => {
+  const body = await req.json();
+  const stmts = [];
+  for (const [category, limit] of Object.entries(body)) {
+    if (!CATEGORIES.includes(category)) continue;
+    const n = Number(limit);
+    stmts.push(n > 0
+      ? env.DB.prepare('INSERT OR REPLACE INTO budgets (category, monthly_limit) VALUES (?, ?)').bind(category, n)
+      : env.DB.prepare('DELETE FROM budgets WHERE category=?').bind(category));
+  }
+  if (stmts.length) await env.DB.batch(stmts);
+  return { ok: true };
+});
+
+// ---------- Rules ----------
+route('GET', '/api/rules', (env) => all(env.DB, 'SELECT id, pattern, category FROM rules ORDER BY pattern'));
+route('DELETE', '/api/rules/:id', async (env, req, url, params) => {
+  await env.DB.prepare('DELETE FROM rules WHERE id=?').bind(params.id).run();
+  return { ok: true };
+});
+
+// ---------- Accounts ----------
+route('GET', '/api/accounts', async (env) => ({
+  items: await all(env.DB, 'SELECT item_id, institution, kind, status, last_error, last_sync FROM items ORDER BY institution'),
+  accounts: await all(env.DB, 'SELECT account_id, item_id, name, official_name, mask, type, subtype, current, available, credit_limit, hidden FROM accounts ORDER BY type, name'),
+  holdings: await all(env.DB, 'SELECT account_id, symbol, name, quantity, value FROM holdings ORDER BY value DESC'),
+  netWorth: await netWorth(env.DB),
+}));
+
+route('PATCH', '/api/accounts/:id', async (env, req, url, params) => {
+  const { hidden } = await req.json();
+  await env.DB.prepare('UPDATE accounts SET hidden=? WHERE account_id=?').bind(hidden ? 1 : 0, params.id).run();
+  return { ok: true };
+});
+
+// ---------- Sync ----------
+route('POST', '/api/sync', async (env) => {
+  const r = await syncAll(env, { maxPages: 3 });
+  await checkAlerts(env, r.added).catch((e) => r.errors.push(`alerts: ${e.message}`));
+  return { ok: true, added: r.added.length, errors: r.errors };
+});
+
+// One page at a time, used for the first (large) history import.
+route('POST', '/api/items/:id/sync', async (env, req, url, params) => {
+  const item = await getItem(env, params.id);
+  if (!item) return json({ error: 'Not found' }, 404);
+  const r = await syncItem(env, item, { maxPages: 1 });
+  const total = (await first(env.DB, 'SELECT COUNT(*) AS n FROM transactions WHERE item_id=?', item.item_id)).n;
+  return { hasMore: r.hasMore, error: r.error || null, total };
+});
+
+// ---------- Plaid Link ----------
+route('POST', '/api/link-token', async (env, req) => {
+  const { kind = 'banking', item_id } = await req.json().catch(() => ({}));
+  const body = { client_name: 'Budget', user: { client_user_id: 'owner' }, country_codes: ['US'], language: 'en' };
+  if (item_id) {
+    const item = await getItem(env, item_id); // update mode: fix a broken connection
+    if (!item) return json({ error: 'Not found' }, 404);
+    body.access_token = item.access_token;
+  } else if (kind === 'investments') {
+    body.products = ['investments'];
+  } else {
+    body.products = ['transactions'];
+    body.transactions = { days_requested: 730 };
+  }
+  return { link_token: (await plaid(env, '/link/token/create', body)).link_token };
+});
+
+async function addItem(env, { item_id, access_token, institution, kind }) {
+  await env.DB.prepare(
+    `INSERT INTO items (item_id, access_token, institution, kind, created_at) VALUES (?,?,?,?,?)
+     ON CONFLICT(item_id) DO UPDATE SET access_token=excluded.access_token, institution=excluded.institution, kind=excluded.kind, status='ok'`,
+  ).bind(item_id, access_token, institution, kind === 'investments' ? 'investments' : 'banking', nowIso()).run();
+}
+
+route('POST', '/api/exchange', async (env, req) => {
+  const { public_token, institution, kind } = await req.json();
+  const r = await plaid(env, '/item/public_token/exchange', { public_token });
+  await addItem(env, { item_id: r.item_id, access_token: r.access_token, institution, kind });
+  return { item_id: r.item_id };
+});
+
+// After fixing a connection in update mode
+route('POST', '/api/items/:id/fixed', async (env, req, url, params) => {
+  await env.DB.prepare("UPDATE items SET status='ok', last_error=NULL WHERE item_id=?").bind(params.id).run();
+  return { ok: true };
+});
+
+// Bring in connections you already made (e.g. from the link test) without using new Plaid slots.
+route('POST', '/api/admin/import-items', async (env, req) => {
+  const { items } = await req.json();
+  for (const it of items) await addItem(env, it);
+  return { ok: true, imported: items.length };
+});
+
+// ---------- Settings / email ----------
+route('GET', '/api/settings', async (env) => ({
+  settings: await getSettings(env.DB),
+  email: { configured: Boolean(env.RESEND_API_KEY && env.ALERT_EMAIL) },
+  plaidEnv: env.PLAID_ENV,
+}));
+
+route('PUT', '/api/settings', async (env, req) => {
+  const body = await req.json();
+  const stmts = Object.entries(body).filter(([k]) => k in DEFAULT_SETTINGS)
+    .map(([k, v]) => env.DB.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(k, String(v)));
+  await batchChunks(env.DB, stmts);
+  return { ok: true };
+});
+
+route('POST', '/api/test-email', async (env) => {
+  const r = await sendEmail(env, 'Test email from your budget app', '<p>Email alerts are working.</p>');
+  return r.skipped ? json({ error: 'Email is not set up: RESEND_API_KEY and ALERT_EMAIL are missing.' }, 400) : { ok: true };
+});
+
+route('POST', '/api/send-summary', async (env, req) => {
+  const { kind = 'weekly' } = await req.json().catch(() => ({}));
+  await env.DB.prepare('DELETE FROM alerts_sent WHERE key=?').bind(`${kind}:${localDate(env)}`).run();
+  return sendSummary(env, kind);
+});
+
+// ---------- Entry points ----------
+export default {
+  async fetch(req, env) {
+    const url = new URL(req.url);
+    if (!url.pathname.startsWith('/api/')) return env.ASSETS.fetch(req);
+    await ensureSchema(env.DB);
+
+    if (url.pathname === '/api/ping') return json({ ok: true, plaidEnv: env.PLAID_ENV });
+    if (!(await authorized(req, env))) return json({ error: 'Wrong password' }, 401);
+
+    for (const r of routes) {
+      const m = req.method === r.method && url.pathname.match(r.re);
+      if (!m) continue;
+      try {
+        const out = await r.handler(env, req, url, m.groups || {});
+        return out instanceof Response ? out : json(out);
+      } catch (err) {
+        console.error(err);
+        return json({ error: err.message }, 500);
+      }
+    }
+    return json({ error: 'Not found' }, 404);
+  },
+
+  async scheduled(event, env, ctx) {
+    ctx.waitUntil((async () => {
+      await ensureSchema(env.DB);
+      const r = await syncAll(env, { maxPages: 3 });
+      if (r.errors.length) console.log('sync errors', r.errors);
+      await checkAlerts(env, r.added).catch((e) => console.error('alerts', e));
+      if (event.cron === '0 13 * * *') {
+        const s = await getSettings(env.DB);
+        if (s.dailyDigest === '1') await sendSummary(env, 'daily').catch((e) => console.error('daily', e));
+        if (s.weeklySummary === '1' && isMondayLocal(env)) await sendSummary(env, 'weekly').catch((e) => console.error('weekly', e));
+      }
+    })());
+  },
+};

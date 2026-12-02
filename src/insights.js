@@ -1,0 +1,182 @@
+import { all, localDate, monthOf, addMonths, daysInMonth } from './db.js';
+import { NON_SPEND } from './categories.js';
+
+// Spending = card/bank transactions on visible accounts, excluding income and transfers.
+const SPEND_WHERE = `a.hidden=0 AND a.type IN ('credit','depository') AND t.category NOT IN (${NON_SPEND.map(() => '?').join(',')})`;
+
+export async function spendByCategory(db, fromDate, toDate) {
+  return all(db,
+    `SELECT t.category, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n
+     FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+     WHERE ${SPEND_WHERE} AND t.date >= ? AND t.date <= ?
+     GROUP BY t.category ORDER BY spent DESC`,
+    ...NON_SPEND, fromDate, toDate);
+}
+
+async function dailySpend(db, month) {
+  const rows = await all(db,
+    `SELECT t.date, SUM(t.amount) AS spent FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+     WHERE ${SPEND_WHERE} AND t.date >= ? AND t.date <= ? GROUP BY t.date`,
+    ...NON_SPEND, `${month}-01`, `${month}-31`);
+  const days = new Array(daysInMonth(month)).fill(0);
+  for (const r of rows) days[Number(r.date.slice(8)) - 1] = r.spent;
+  let run = 0;
+  return days.map((d) => Math.round((run += d) * 100) / 100);
+}
+
+export async function netWorth(db) {
+  const accts = await all(db, 'SELECT type, current FROM accounts WHERE hidden=0');
+  let assets = 0;
+  let liabilities = 0;
+  for (const a of accts) {
+    const v = a.current || 0;
+    if (a.type === 'credit' || a.type === 'loan') liabilities += Math.abs(v);
+    else assets += v;
+  }
+  return { assets: round(assets), liabilities: round(liabilities), total: round(assets - liabilities) };
+}
+
+const round = (n) => Math.round(n * 100) / 100;
+
+export async function overview(env, month) {
+  const db = env.DB;
+  const today = localDate(env);
+  const thisMonth = monthOf(today);
+  month = month || thisMonth;
+  const prev = addMonths(month, -1);
+  const isCurrent = month === thisMonth;
+  const dayNum = isCurrent ? Number(today.slice(8)) : daysInMonth(month);
+
+  const [byCat, budgets, income, prevToDate, cumulative, prevCumulative, merchants, nw, items] = await Promise.all([
+    spendByCategory(db, `${month}-01`, `${month}-31`),
+    all(db, 'SELECT category, monthly_limit FROM budgets WHERE monthly_limit > 0'),
+    all(db, `SELECT ROUND(-SUM(t.amount), 2) AS income FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+             WHERE a.hidden=0 AND t.category='Income' AND t.date >= ? AND t.date <= ?`, `${month}-01`, `${month}-31`),
+    spendByCategory(db, `${prev}-01`, `${prev}-${String(Math.min(dayNum, daysInMonth(prev))).padStart(2, '0')}`),
+    dailySpend(db, month),
+    dailySpend(db, prev),
+    all(db, `SELECT t.merchant, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n, MAX(t.logo) AS logo
+             FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+             WHERE ${SPEND_WHERE} AND t.date >= ? AND t.date <= ?
+             GROUP BY t.merchant ORDER BY spent DESC LIMIT 5`, ...NON_SPEND, `${month}-01`, `${month}-31`),
+    netWorth(db),
+    all(db, 'SELECT item_id, institution, kind, status, last_error, last_sync FROM items'),
+  ]);
+
+  const limits = Object.fromEntries(budgets.map((b) => [b.category, b.monthly_limit]));
+  const categories = byCat.map((c) => ({ ...c, limit: limits[c.category] || null }));
+  for (const b of budgets) if (!categories.find((c) => c.category === b.category)) categories.push({ category: b.category, spent: 0, n: 0, limit: b.monthly_limit });
+
+  const spent = round(byCat.reduce((s, c) => s + c.spent, 0));
+  const totalBudget = round(budgets.reduce((s, b) => s + b.monthly_limit, 0));
+  return {
+    month, today, isCurrent, dayNum, daysInMonth: daysInMonth(month),
+    spent, totalBudget, income: income[0]?.income || 0,
+    prevSpentToDate: round(prevToDate.reduce((s, c) => s + c.spent, 0)),
+    categories, cumulative: isCurrent ? cumulative.slice(0, dayNum) : cumulative, prevCumulative,
+    topMerchants: merchants, netWorth: nw, items,
+    lastSync: items.map((i) => i.last_sync).filter(Boolean).sort().pop() || null,
+  };
+}
+
+// Average monthly spend per category over the last 3 full months, to help set budgets.
+export async function categoryAverages(env) {
+  const thisMonth = monthOf(localDate(env));
+  const from = `${addMonths(thisMonth, -3)}-01`;
+  const to = `${addMonths(thisMonth, -1)}-31`;
+  const rows = await spendByCategory(env.DB, from, to);
+  return Object.fromEntries(rows.map((r) => [r.category, round(r.spent / 3)]));
+}
+
+/** Finds charges that repeat on a regular schedule (subscriptions, bills). */
+export async function recurring(env) {
+  const db = env.DB;
+  const since = new Date(Date.now() - 400 * 864e5).toISOString().slice(0, 10);
+  const rows = await all(db,
+    `SELECT t.merchant, t.date, t.amount, t.category, t.logo FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+     WHERE a.type IN ('credit','depository') AND t.amount > 0 AND t.pending=0
+       AND t.category NOT IN ('Transfer','Income') AND t.date >= ? ORDER BY t.date`, since);
+
+  const groups = {};
+  for (const r of rows) {
+    const key = (r.merchant || '').toLowerCase().trim();
+    if (!key) continue;
+    (groups[key] ||= []).push(r);
+  }
+
+  const out = [];
+  for (const list of Object.values(groups)) {
+    // 1) Same merchant, similar amount (e.g. two different Apple subscriptions are two clusters)
+    const found = [];
+    for (const cluster of amountClusters(list)) {
+      const hit = detectCadence(cluster);
+      if (hit) found.push({ ...hit, variable: false });
+    }
+    // 2) Bills whose amount varies (utilities): about one charge per month, regular timing
+    if (!found.length) {
+      const hit = detectCadence(list, { onlyMonthly: true });
+      if (hit) found.push({ ...hit, variable: true });
+    }
+    for (const f of found) {
+      const last = f.charges[f.charges.length - 1];
+      const amount = f.variable ? round(median(f.charges.slice(-3).map((c) => c.amount))) : last.amount;
+      const monthly = f.cadence === 'monthly' ? amount : f.cadence === 'weekly' ? amount * 52 / 12 : amount / 12;
+      out.push({
+        merchant: last.merchant, category: last.category, logo: list.find((r) => r.logo)?.logo || null,
+        cadence: f.cadence, amount, variable: f.variable, monthly: round(monthly), lastDate: last.date,
+        nextDate: new Date(Date.parse(last.date) + f.gap * 864e5).toISOString().slice(0, 10), count: f.charges.length,
+      });
+    }
+  }
+  out.sort((a, b) => b.monthly - a.monthly);
+  return { items: out, monthlyTotal: round(out.reduce((s, r) => s + r.monthly, 0)) };
+}
+
+function amountClusters(list) {
+  const sorted = [...list].sort((a, b) => a.amount - b.amount);
+  const clusters = [];
+  for (const r of sorted) {
+    const c = clusters[clusters.length - 1];
+    if (c && Math.abs(r.amount - c[0].amount) <= Math.max(1, c[0].amount * 0.15)) c.push(r);
+    else clusters.push([r]);
+  }
+  return clusters.filter((c) => c.length >= 2).map((c) => c.sort((a, b) => (a.date < b.date ? -1 : 1)));
+}
+
+function detectCadence(charges, { onlyMonthly = false } = {}) {
+  const byDay = [];
+  for (const r of charges) if (!byDay.length || byDay[byDay.length - 1].date !== r.date) byDay.push(r);
+  if (byDay.length < 2) return null;
+  const times = byDay.map((r) => Date.parse(r.date));
+  const gaps = times.slice(1).map((t, i) => (t - times[i]) / 864e5);
+  const gap = median(gaps);
+
+  // A brand-new subscription: two identical charges about a month apart
+  const identical = byDay.every((r) => Math.abs(r.amount - byDay[0].amount) < 0.01);
+  const monthlyCount = identical && !onlyMonthly ? 2 : 3;
+
+  let cadence = null;
+  if (gap >= 26 && gap <= 35 && byDay.length >= monthlyCount) cadence = 'monthly';
+  else if (!onlyMonthly && gap >= 6 && gap <= 8 && byDay.length >= 5) cadence = 'weekly';
+  else if (!onlyMonthly && gap >= 350 && gap <= 380) cadence = 'yearly';
+  if (!cadence) return null;
+
+  // Timing must be regular, not just a coincidental median
+  const regular = gaps.filter((g) => Math.abs(g - gap) <= gap * 0.25).length / gaps.length;
+  if (regular < 0.7) return null;
+  // Variable bills: amounts may move, but not wildly
+  if (onlyMonthly) {
+    const amts = byDay.map((r) => r.amount);
+    const m = median(amts);
+    if (amts.some((a) => a > m * 2.5 || a < m * 0.3)) return null;
+  }
+  // Drop ones that seem to have stopped (missed more than ~1.6 cycles)
+  if ((Date.now() - times[times.length - 1]) / 864e5 > gap * 1.6) return null;
+  return { cadence, gap, charges: byDay };
+}
+
+function median(arr) {
+  const s = [...arr].sort((a, b) => a - b);
+  const m = Math.floor(s.length / 2);
+  return s.length % 2 ? s[m] : (s[m - 1] + s[m]) / 2;
+}

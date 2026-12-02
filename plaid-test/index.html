@@ -1,0 +1,113 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Card Link Test</title>
+<script src="https://cdn.plaid.com/link/v2/stable/link-initialize.js"></script>
+<style>
+  :root { --bg:#f6f6f3; --card:#fff; --ink:#1b1b18; --mute:#6b6b63; --line:#e4e4de; --accent:#1f6f4a; --bad:#b3261e; }
+  @media (prefers-color-scheme: dark) { :root { --bg:#141412; --card:#1e1e1b; --ink:#ececE6; --mute:#9a9a90; --line:#33332e; --accent:#5cc18f; --bad:#f2867d; } }
+  * { box-sizing: border-box; }
+  body { margin:0; background:var(--bg); color:var(--ink); font:15px/1.45 -apple-system, BlinkMacSystemFont, "Segoe UI", sans-serif; }
+  main { max-width: 780px; margin: 0 auto; padding: 32px 16px 64px; }
+  h1 { font-size: 22px; margin: 0 0 4px; }
+  .sub { color: var(--mute); margin: 0 0 24px; }
+  .card { background: var(--card); border: 1px solid var(--line); border-radius: 12px; padding: 16px; margin-bottom: 16px; }
+  button { background: var(--accent); color: #fff; border: 0; border-radius: 8px; padding: 10px 16px; font-size: 15px; cursor: pointer; margin: 0 8px 8px 0; }
+  button.secondary { background: transparent; color: var(--accent); border: 1px solid var(--accent); }
+  .status { font-size: 14px; color: var(--mute); }
+  .bad { color: var(--bad); }
+  table { width: 100%; border-collapse: collapse; font-size: 13px; margin-top: 8px; }
+  td, th { text-align: left; padding: 5px 6px; border-bottom: 1px solid var(--line); vertical-align: top; }
+  td.num, th.num { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+  h2 { font-size: 16px; margin: 0 0 2px; }
+  h3 { font-size: 14px; margin: 16px 0 0; }
+  .meta { color: var(--mute); font-size: 13px; }
+</style>
+</head>
+<body>
+<main>
+  <h1>Card link test</h1>
+  <p class="sub">Connect an account through Plaid, then pull its latest transactions to confirm everything works.</p>
+
+  <div class="card">
+    <div id="cfg" class="status">Loading…</div>
+    <p style="margin:12px 0 0">
+      <button data-kind="banking">Connect card or bank</button>
+      <button data-kind="investments">Connect Fidelity</button>
+      <button id="check" class="secondary">Pull data</button>
+    </p>
+    <p id="msg" class="status"></p>
+  </div>
+
+  <div id="results"></div>
+</main>
+<script>
+const $ = (s) => document.querySelector(s);
+const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;' }[c]));
+const money = (n) => n == null ? '—' : Number(n).toLocaleString('en-US', { style: 'currency', currency: 'USD' });
+const post = async (url, body) => {
+  const r = await fetch(url, { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body || {}) });
+  const j = await r.json();
+  if (!r.ok) throw new Error(j.error || r.statusText);
+  return j;
+};
+
+async function loadCfg() {
+  const c = await (await fetch('/config')).json();
+  const parts = [`environment: <b>${esc(c.environment)}</b>`];
+  if (!c.hasClientId) parts.push('<span class="bad">client_id missing</span>');
+  parts.push(c.hasSecret ? 'secret set' : `<span class="bad">${esc(c.environment)}_secret missing in plaid-test/config.json</span>`);
+  parts.push(c.linked.length ? `linked: ${c.linked.map(esc).join(', ')}` : 'nothing linked yet');
+  $('#cfg').innerHTML = parts.join(' · ');
+  if (c.environment === 'sandbox') $('#msg').textContent = 'Sandbox: pick any bank in Plaid\'s window and sign in with user_good / pass_good.';
+}
+
+document.querySelectorAll('button[data-kind]').forEach((btn) => btn.onclick = async () => {
+  const kind = btn.dataset.kind;
+  try {
+    $('#msg').textContent = 'Opening Plaid…';
+    const { link_token } = await post('/link-token', { kind });
+    Plaid.create({
+      token: link_token,
+      onSuccess: async (public_token, meta) => {
+        const name = meta.institution ? meta.institution.name : 'Unknown bank';
+        await post('/exchange', { public_token, institution: name, kind });
+        $('#msg').textContent = `Linked ${name}. Pulling data…`;
+        await loadCfg();
+        runCheck();
+      },
+      onExit: (err) => { $('#msg').innerHTML = err ? `<span class="bad">${esc(err.display_message || err.error_message || err.error_code)}</span>` : 'Plaid window closed.'; },
+    }).open();
+  } catch (e) { $('#msg').innerHTML = `<span class="bad">${esc(e.message)}</span>`; }
+});
+
+async function runCheck() {
+  $('#msg').textContent = 'Pulling from Plaid…';
+  const r = await fetch('/check');
+  const data = await r.json();
+  if (!r.ok) { $('#msg').innerHTML = `<span class="bad">${esc(data.error)}</span>`; return; }
+  $('#msg').textContent = data.length ? 'Done. Results below (also saved to plaid-test/last-check.json).' : 'Nothing linked yet.';
+  $('#results').innerHTML = data.map((e) => `
+    <div class="card">
+      <h2>${esc(e.institution)}</h2>
+      ${e.error ? `<p class="bad">${esc(e.error)}</p>` : ''}
+      ${e.note ? `<p class="status">${esc(e.note)}</p>` : ''}
+      ${e.accounts.map((a) => `
+        <h3>${esc(a.name)} ····${esc(a.mask)}</h3>
+        <div class="meta">${esc(a.type)} / ${esc(a.subtype)} · current ${money(a.balances.current)} · available ${money(a.balances.available)}${a.balances.limit ? ` · limit ${money(a.balances.limit)}` : ''}</div>
+        ${a.transactions.length ? `<table><tr><th>Date</th><th>Merchant</th><th>Category</th><th class="num">Amount</th></tr>
+          ${a.transactions.map((t) => `<tr><td>${esc(t.date)}${t.pending ? ' (pending)' : ''}</td><td>${esc(t.name)}</td><td>${esc(t.category)}</td><td class="num">${money(t.amount)}</td></tr>`).join('')}
+        </table>` : ''}
+        ${a.holdings.length ? `<table><tr><th>Holding</th><th class="num">Quantity</th><th class="num">Value</th></tr>
+          ${a.holdings.map((h) => `<tr><td>${esc(h.symbol)}</td><td class="num">${esc(h.quantity)}</td><td class="num">${money(h.value)}</td></tr>`).join('')}
+        </table>` : ''}
+      `).join('')}
+    </div>`).join('');
+}
+$('#check').onclick = runCheck;
+loadCfg();
+</script>
+</body>
+</html>

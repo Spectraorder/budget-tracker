@@ -1,0 +1,72 @@
+const SCHEMA = [
+  `CREATE TABLE IF NOT EXISTS items (
+    item_id TEXT PRIMARY KEY, access_token TEXT NOT NULL, institution TEXT, kind TEXT DEFAULT 'banking',
+    cursor TEXT, status TEXT DEFAULT 'ok', last_error TEXT, last_sync TEXT, created_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS accounts (
+    account_id TEXT PRIMARY KEY, item_id TEXT, name TEXT, official_name TEXT, mask TEXT, type TEXT, subtype TEXT,
+    current REAL, available REAL, credit_limit REAL, hidden INTEGER DEFAULT 0, updated_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS transactions (
+    id TEXT PRIMARY KEY, account_id TEXT, item_id TEXT, date TEXT, name TEXT, merchant TEXT,
+    amount REAL, category TEXT, plaid_category TEXT, plaid_detailed TEXT, pending INTEGER DEFAULT 0,
+    pending_id TEXT, logo TEXT, user_category INTEGER DEFAULT 0, created_at TEXT)`,
+  `CREATE INDEX IF NOT EXISTS tx_date ON transactions(date)`,
+  `CREATE INDEX IF NOT EXISTS tx_account ON transactions(account_id)`,
+  `CREATE TABLE IF NOT EXISTS holdings (
+    account_id TEXT, security_id TEXT, symbol TEXT, name TEXT, quantity REAL, value REAL,
+    PRIMARY KEY (account_id, security_id))`,
+  `CREATE TABLE IF NOT EXISTS budgets (category TEXT PRIMARY KEY, monthly_limit REAL)`,
+  `CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMENT, pattern TEXT UNIQUE, category TEXT)`,
+  `CREATE TABLE IF NOT EXISTS alerts_sent (key TEXT PRIMARY KEY, sent_at TEXT)`,
+  `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
+];
+
+let ready = false;
+export async function ensureSchema(db) {
+  if (ready) return;
+  await db.batch(SCHEMA.map((s) => db.prepare(s)));
+  ready = true;
+}
+
+export const DEFAULT_SETTINGS = {
+  largeTxThreshold: '200',
+  budgetAlerts: '1',
+  largeTxAlerts: '1',
+  dailyDigest: '0',
+  weeklySummary: '1',
+};
+
+export async function getSettings(db) {
+  const { results } = await db.prepare('SELECT key, value FROM settings').all();
+  const s = { ...DEFAULT_SETTINGS };
+  for (const r of results) s[r.key] = r.value;
+  return s;
+}
+
+export async function all(db, sql, ...args) {
+  return (await db.prepare(sql).bind(...args).all()).results;
+}
+
+export async function first(db, sql, ...args) {
+  return db.prepare(sql).bind(...args).first();
+}
+
+export async function batchChunks(db, stmts, size = 50) {
+  for (let i = 0; i < stmts.length; i += size) await db.batch(stmts.slice(i, i + size));
+}
+
+export const nowIso = () => new Date().toISOString();
+
+// Dates in the user's timezone
+export function localDate(env, d = new Date()) {
+  return new Intl.DateTimeFormat('en-CA', { timeZone: env.TIMEZONE || 'America/New_York', year: 'numeric', month: '2-digit', day: '2-digit' }).format(d);
+}
+export const monthOf = (date) => date.slice(0, 7);
+export function addMonths(month, n) {
+  const [y, m] = month.split('-').map(Number);
+  const d = new Date(Date.UTC(y, m - 1 + n, 1));
+  return d.toISOString().slice(0, 7);
+}
+export function daysInMonth(month) {
+  const [y, m] = month.split('-').map(Number);
+  return new Date(Date.UTC(y, m, 0)).getUTCDate();
+}

@@ -1,0 +1,6 @@
+{
+  "client_id": "your_plaid_client_id",
+  "environment": "sandbox",
+  "sandbox_secret": "PASTE_SANDBOX_SECRET_HERE",
+  "production_secret": "PASTE_PRODUCTION_SECRET_HERE"
+}

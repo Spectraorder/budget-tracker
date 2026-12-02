@@ -1,0 +1,7 @@
+PLAID_CLIENT_ID=your_plaid_client_id
+PLAID_SECRET=your_plaid_production_secret
+PLAID_ENV=production
+APP_PASSWORD=choose-a-long-password
+# Optional, for email alerts:
+# RESEND_API_KEY=re_xxx
+# ALERT_EMAIL=you@example.com

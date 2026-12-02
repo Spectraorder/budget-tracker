@@ -1,0 +1,7 @@
+node_modules/
+.wrangler/
+.dev.vars
+*.pem
+plaid-test/config.json
+plaid-test/items.json
+plaid-test/last-check.json
