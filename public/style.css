@@ -117,13 +117,27 @@ aside#side { display: none; }
   padding: 8px 4px calc(4px + env(safe-area-inset-bottom));
 }
 #tabs[hidden] { display: none; }
-#tabs a {
-  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 44px;
+#tabs a, #tabs button {
+  flex: 1; display: flex; flex-direction: column; align-items: center; gap: 4px; min-height: 48px; min-width: 0;
   color: var(--ink-3); font-size: 11px; line-height: 12px; font-weight: 500;
   transition: color 150ms var(--ease);
 }
-#tabs a .i { width: 22px; height: 22px; }
-#tabs a.on { color: var(--accent-text); }
+#tabs span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; padding: 0 4px; }
+#tabs .i { width: 24px; height: 24px; }
+#tabs .on { color: var(--accent-text); }
+
+/* More sheet (iPhone): the other pages as large rows, then sync */
+.more-list { display: grid; margin-top: 12px; border-radius: 14px; background: var(--raised); overflow: hidden; }
+.more-list a { display: flex; align-items: center; gap: 12px; min-height: 60px; padding: 8px 12px; font-size: 16px; }
+.more-list a + a { border-top: 1px solid var(--line); }
+.more-list a:active { background: color-mix(in srgb, var(--ink) 6%, transparent); }
+.more-list a.on { color: var(--accent-text); }
+.more-list .chev { color: var(--ink-3); width: 18px; height: 18px; flex: none; }
+.more-list .grow, .more-sync .grow { flex: 1; min-width: 0; }
+.more-ic { width: 36px; height: 36px; border-radius: 10px; display: grid; place-items: center; background: var(--card); color: var(--ink-2); flex: none; }
+.more-list a.on .more-ic { color: var(--accent-text); }
+.more-sync { display: flex; align-items: center; gap: 12px; width: 100%; min-height: 52px; margin-top: 12px; padding: 8px 12px; border-radius: 14px; background: var(--raised); color: var(--ink); font-size: 16px; text-align: left; }
+.more-sync .i { width: 20px; height: 20px; margin: 0 8px; color: var(--ink-2); }
 
 /* ---------- page header ---------- */
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; margin: 4px 0 20px; min-height: 44px; }

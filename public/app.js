@@ -50,6 +50,7 @@ const ICONS = {
   chevron: '<path d="m6 9 6 6 6-6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
   sort: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',
   credit: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
   trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
@@ -195,9 +196,37 @@ function renderNav(active) {
   side.hidden = false; tabs.hidden = false;
   side.querySelector('.side-nav').innerHTML = [...NAV, ['settings', 'Settings', '#/settings']]
     .map(([k, label, href]) => `<a href="${href}" class="${k === active ? 'on' : ''}" ${k === active ? 'aria-current="page"' : ''}>${icon(k)}${label}</a>`).join('');
-  tabs.innerHTML = NAV.map(([k, label, href]) => `<a href="${href}" class="${k === active || (active === 'settings' && k === 'accounts') ? 'on' : ''}">${icon(k)}<span>${label}</span></a>`).join('');
+  // iPhone: the three pages you check most, and More for the rest
+  const inMore = MORE.some(([k]) => k === active);
+  tabs.innerHTML = NAV.filter(([k]) => TAB_KEYS.includes(k))
+    .map(([k, label, href]) => `<a href="${href}" class="${k === active ? 'on' : ''}" ${k === active ? 'aria-current="page"' : ''}>${icon(k)}<span>${label}</span></a>`).join('')
+    + `<button type="button" id="more-tab" class="${inMore ? 'on' : ''}" aria-haspopup="dialog">${icon('more')}<span>${inMore ? esc(MORE.find(([k]) => k === active)[1]) : 'More'}</span></button>`;
+  document.getElementById('more-tab').onclick = () => openMore(active);
   document.getElementById('side-sync').onclick = () => syncNow();
   paintSync();
+}
+
+const TAB_KEYS = ['overview', 'activity', 'budgets'];
+const MORE = [
+  ['recurring', 'Recurring', '#/recurring', 'Subscriptions and bills'],
+  ['accounts', 'Accounts', '#/accounts', 'Cards, balances, net worth'],
+  ['credit', 'Credit score', '#/credit', 'Score history and card utilization'],
+  ['settings', 'Settings', '#/settings', 'Alerts, email, category rules'],
+];
+
+/** The More sheet on iPhone: the other pages, plus sync. */
+function openMore(active) {
+  const s = openSheet(`
+    <div class="sheet-head"><div class="grow"><div class="title">More</div></div></div>
+    <div class="more-list">
+      ${MORE.map(([k, label, href, sub]) => `<a href="${href}" class="${k === active ? 'on' : ''}">
+        <span class="more-ic">${icon(k === 'credit' ? 'credit' : k)}</span>
+        <span class="grow">${esc(label)}<span class="meta" style="display:block">${esc(sub)}</span></span>${icon('right', 'chev')}</a>`).join('')}
+    </div>
+    <button type="button" class="more-sync" id="more-sync">${icon('sync')}<span class="grow">Sync now</span>
+      <span class="meta" id="more-sync-meta">${state.lastSync ? `Last ${esc(ago(state.lastSync))}` : ''}</span></button>`);
+  s.querySelectorAll('.more-list a').forEach((a) => (a.onclick = () => closeSheet(true)));
+  s.querySelector('#more-sync').onclick = () => { closeSheet(); syncNow(); };
 }
 
 function pageHead(title, { sub = '', right = '', back = '' } = {}) {
@@ -1325,7 +1354,7 @@ async function renderSettings() {
   const toggle = (key, label, sub) => `<label><span class="grow">${label}<span class="meta" style="display:block">${sub}</span></span>
     <span class="switch"><input type="checkbox" data-set="${key}" ${settings[key] === '1' ? 'checked' : ''}><span></span></span></label>`;
 
-  $app.innerHTML = `${pageHead('Settings', { back: ['Accounts', '#/accounts'] })}
+  $app.innerHTML = `${pageHead('Settings')}
     <div class="section-title">Email alerts</div>
     <section class="card"><div class="rows">
       ${toggle('budgetAlerts', 'Budget alerts', 'At 80% of a budget and when you go over')}
