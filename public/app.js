@@ -51,6 +51,8 @@ const ICONS = {
   check: '<path d="M20 6 9 17l-5-5"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
   sort: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',
+  credit: '<path d="m12 14 4-4"/><path d="M3.34 19a10 10 0 1 1 17.32 0"/>',
+  trash: '<path d="M3 6h18"/><path d="M19 6v14c0 1-1 2-2 2H7c-1 0-2-1-2-2V6"/><path d="M8 6V4c0-1 1-2 2-2h4c1 0 2 1 2 2v2"/>',
 };
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -185,6 +187,7 @@ const NAV = [
   ['budgets', 'Budgets', '#/budgets'],
   ['recurring', 'Recurring', '#/recurring'],
   ['accounts', 'Accounts', '#/accounts'],
+  ['credit', 'Credit', '#/credit'],
 ];
 function renderNav(active) {
   const side = document.getElementById('side');
@@ -413,7 +416,7 @@ function ring({ size = 168, stroke = 14, limit = 0, segments = [], track = 'var(
 
 // "American Express Gold Card" -> "Amex Gold", "Adv SafeBalance Banking" -> "SafeBalance"
 const shortAccount = (name) => (name || 'Account').replace(/american express/i, 'Amex').replace(/^adv\s+/i, '')
-  .replace(/\s+(card|banking)$/i, '').trim();
+  .replace(/\s+rewards\s+visa(\s+signature)?$/i, '').replace(/\s+(card|banking)$/i, '').trim();
 
 // Category as a tinted chip, the account as a tiny card in its Accounts-page color
 function txMeta(t, showDate) {
@@ -1081,6 +1084,178 @@ async function renderAccounts() {
 }
 
 // ================= settings =================
+// ================= credit score =================
+// FICO ranges
+const SCORE_BANDS = [
+  { min: 300, max: 579, label: 'Poor', color: '#d0645d' },
+  { min: 580, max: 669, label: 'Fair', color: '#d38a3a' },
+  { min: 670, max: 739, label: 'Good', color: '#c9a24a' },
+  { min: 740, max: 799, label: 'Very good', color: '#6b9e5e' },
+  { min: 800, max: 850, label: 'Exceptional', color: '#3fa877' },
+];
+const bandOf = (s) => SCORE_BANDS.find((b) => s >= b.min && s <= b.max) || SCORE_BANDS[0];
+const SCORE_SOURCES = ['Amex', 'Bank of America', 'Other'];
+
+/** Half-circle gauge from 300 to 850, one arc per FICO band, with a marker at the score. */
+function scoreGauge(score) {
+  const W = 260; const cx = W / 2; const cy = 132; const r = 112; const sw = 14;
+  const ang = (v) => Math.PI + ((v - 300) / 550) * Math.PI; // 300 at the left, 850 at the right
+  const pt = (v, rad = r) => [cx + Math.cos(ang(v)) * rad, cy + Math.sin(ang(v)) * rad];
+  const arcs = SCORE_BANDS.map((b, i) => {
+    const from = i ? b.min - 0.5 : 300; const to = i < SCORE_BANDS.length - 1 ? b.max + 0.5 : 850;
+    const [x1, y1] = pt(from + 3); const [x2, y2] = pt(to - 3);
+    const on = score != null && score >= b.min && score <= b.max;
+    return `<path d="M${x1.toFixed(1)} ${y1.toFixed(1)} A${r} ${r} 0 0 1 ${x2.toFixed(1)} ${y2.toFixed(1)}" fill="none" stroke="${b.color}"
+      stroke-width="${sw}" stroke-linecap="round" opacity="${score == null || on ? 1 : 0.28}"/>`;
+  }).join('');
+  let marker = '';
+  if (score != null) {
+    const [mx, my] = pt(score);
+    marker = `<circle class="gauge-mark" cx="${mx.toFixed(1)}" cy="${my.toFixed(1)}" r="10" fill="var(--card)" stroke="var(--ink)" stroke-width="3"/>`;
+  }
+  const ends = `<text x="${pt(300, r)[0]}" y="${cy + 24}" text-anchor="middle">300</text><text x="${pt(850, r)[0]}" y="${cy + 24}" text-anchor="middle">850</text>`;
+  return `<svg class="gauge" viewBox="0 0 ${W} ${cy + 30}" aria-hidden="true">${arcs}${marker}${ends}</svg>`;
+}
+
+/** Score history: a line through each entry, dated along the bottom. */
+function scoreChart(scores) {
+  if (scores.length < 2) return '';
+  const W = 560; const H = 160; const pad = { l: 8, r: 44, t: 12, b: 24 };
+  const t = scores.map((s) => Date.parse(`${s.date}T12:00:00`));
+  const t0 = Math.min(...t); const t1 = Math.max(...t) || t0 + 1;
+  const vals = scores.map((s) => s.score);
+  const lo = Math.max(300, Math.floor((Math.min(...vals) - 20) / 10) * 10);
+  const hi = Math.min(850, Math.ceil((Math.max(...vals) + 20) / 10) * 10);
+  const x = (v) => pad.l + ((v - t0) / (t1 - t0 || 1)) * (W - pad.l - pad.r);
+  const y = (v) => pad.t + (1 - (v - lo) / (hi - lo || 1)) * (H - pad.t - pad.b);
+  let g = '';
+  for (const v of [lo, Math.round((lo + hi) / 2), hi]) {
+    g += `<line x1="${pad.l}" x2="${W - pad.r}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)"/>`;
+    g += `<text x="${W}" y="${y(v) + 4}" text-anchor="end">${v}</text>`;
+  }
+  g += `<text x="${pad.l}" y="${H - 4}">${esc(shortDay(scores[0].date))}</text>`;
+  g += `<text x="${W - pad.r}" y="${H - 4}" text-anchor="end">${esc(shortDay(scores[scores.length - 1].date))}</text>`;
+  const d = scores.map((s, i) => `${i ? 'L' : 'M'}${x(t[i]).toFixed(1)} ${y(s.score).toFixed(1)}`).join(' ');
+  g += `<path d="${d}" fill="none" stroke="var(--accent)" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>`;
+  g += scores.map((s, i) => `<circle cx="${x(t[i]).toFixed(1)}" cy="${y(s.score).toFixed(1)}" r="3.5" fill="var(--card)" stroke="var(--accent)" stroke-width="2"><title>${s.score} on ${esc(shortDay(s.date))}</title></circle>`).join('');
+  return `<div class="chart score-chart"><svg viewBox="0 0 ${W} ${H}" role="img" aria-label="Credit score over time">${g}</svg></div>`;
+}
+
+async function renderCredit() {
+  renderNav('credit');
+  const { scores, cards, utilization } = await api('/api/credit');
+  const latest = scores[scores.length - 1] || null;
+  const prev = scores[scores.length - 2] || null;
+  const band = latest ? bandOf(latest.score) : null;
+  const change = latest && prev ? latest.score - prev.score : null;
+  const pct = (v) => `${Math.round(v * 100)}%`;
+  const utilTone = (r) => (r < 0.1 ? 'pos' : r < 0.3 ? 'sec' : 'neg');
+  const utilWord = (r) => (r < 0.1 ? 'Excellent' : r < 0.3 ? 'Good' : r < 0.5 ? 'High' : 'Very high');
+
+  $app.innerHTML = `${pageHead('Credit score', { right: `<button class="btn" id="add-score">${icon('plus')}Add score</button>` })}
+    <div class="grid two fade-in">
+      <div class="stack">
+        <section class="card score-hero">
+          ${scoreGauge(latest?.score ?? null)}
+          <div class="score-center">
+            ${latest ? `<div class="score-fig num" data-count-int="${latest.score}">${latest.score}</div>
+              <div class="score-band" style="color:${band.color}">${band.label}</div>`
+              : '<div class="score-fig num muted">–</div><div class="score-band sec">No score yet</div>'}
+          </div>
+          <div class="score-meta small sec">${latest
+            ? `${change != null ? `<b class="${change >= 0 ? 'pos' : 'neg'}" style="font-weight:500">${change >= 0 ? '+' : '−'}${Math.abs(change)}</b> since ${esc(shortDay(prev.date))} · ` : ''}${esc(latest.source || 'Score')} · ${esc(shortDay(latest.date))}`
+            : 'Add the score from your Amex or Bank of America app to start tracking it'}</div>
+        </section>
+
+        <section class="card">
+          <div class="card-head"><h2>History</h2><span class="small muted">${scores.length} score${scores.length === 1 ? '' : 's'}</span></div>
+          ${scoreChart(scores)}
+          ${scores.length ? `<div class="rows">${[...scores].reverse().map((s) => `
+            <div><span class="dot" style="background:${bandOf(s.score).color}"></span>
+              <span class="grow">${esc(shortDay(s.date))}<span class="meta" style="display:block">${esc(s.source || 'Score')} · ${esc(bandOf(s.score).label)}</span></span>
+              <span class="amount">${s.score}</span>
+              <button class="icon-btn" data-del="${s.id}" aria-label="Delete the ${s.score} score from ${esc(shortDay(s.date))}">${icon('trash')}</button></div>`).join('')}</div>`
+            : '<div class="card-foot small muted">Scores you add show up here</div>'}
+        </section>
+      </div>
+
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><h2>Card utilization</h2><span class="small muted">From your linked cards</span></div>
+          ${utilization ? `<div class="card-foot">
+              <div class="util-fig"><span class="num">${pct(utilization.ratio)}</span><span class="${utilTone(utilization.ratio)} small">${utilWord(utilization.ratio)}</span></div>
+              <div class="meta">${fmt(utilization.balance)} of ${fmt(utilization.limit)} in credit</div>
+              ${utilBar(utilization.ratio)}
+            </div>
+            <div class="rows">${cards.map((c) => `
+              <div class="util-row"><span class="mini-card ${cardStyle({ type: 'credit', name: c.name }, c.institution)}" aria-hidden="true"></span>
+                <span class="grow ellipsis">${esc(shortAccount(c.name))} <span class="muted mono small">${esc(c.mask || '')}</span>
+                  <span class="meta" style="display:block">${c.limit ? `${fmt(c.balance)} of ${fmt(c.limit)}` : `${fmt(c.balance)} · no preset limit, not counted`}</span></span>
+                <span class="amount ${c.limit ? utilTone(c.balance / c.limit) : 'muted'}">${c.limit ? pct(c.balance / c.limit) : '–'}</span></div>`).join('')}</div>`
+            : `<div class="card-foot small muted">${cards.length ? 'Your cards don\'t report a credit limit yet' : 'Link a credit card to see this'}</div>`}
+        </section>
+
+        <section class="card card-pad tips">
+          <h2>What moves your score</h2>
+          <ul>
+            <li><b>Pay on time.</b> Payment history is the biggest part of a FICO score</li>
+            <li><b>Keep utilization under 30%</b>, under 10% is best. The balance on your statement is what gets reported, so paying before the statement closes lowers it</li>
+            <li><b>Keep old cards open.</b> Longer history helps</li>
+            <li><b>Apply for new credit rarely.</b> Each application is a hard inquiry</li>
+          </ul>
+          <h2 style="margin-top:20px">Free FICO score</h2>
+          <p class="small sec">Amex app: Account, then FICO Score. Bank of America app: Menu, then FICO Score. Both update about once a month.</p>
+        </section>
+      </div>
+    </div>`;
+
+  // the score counts up like the other figures
+  const fig = $app.querySelector('[data-count-int]');
+  if (fig && !reduceMotion()) {
+    const to = Number(fig.dataset.countInt); const t0 = performance.now();
+    const step = (now) => { const p = Math.min((now - t0) / 700, 1); fig.textContent = Math.round(300 + (to - 300) * (1 - Math.pow(1 - p, 3))); if (p < 1) requestAnimationFrame(step); };
+    requestAnimationFrame(step);
+  }
+  document.getElementById('add-score').onclick = () => addScore(latest);
+  $app.querySelectorAll('[data-del]').forEach((b) => (b.onclick = async () => {
+    await api(`/api/credit/${b.dataset.del}`, { method: 'DELETE' });
+    toast('Score deleted'); renderCredit();
+  }));
+}
+
+/** Utilization bar with the 10% and 30% marks. */
+function utilBar(r) {
+  const tone = r < 0.1 ? 'var(--pos)' : r < 0.3 ? 'var(--accent)' : 'var(--neg)';
+  return `<div class="util-bar" role="img" aria-label="${Math.round(r * 100)}% of your credit used">
+    <span class="fill" style="width:${Math.min(r, 1) * 100}%;background:${tone}"></span>
+    <span class="mark" style="left:10%"><i>10%</i></span><span class="mark" style="left:30%"><i>30%</i></span></div>`;
+}
+
+function addScore(latest) {
+  let source = latest?.source && SCORE_SOURCES.includes(latest.source) ? latest.source : 'Amex';
+  const s = openSheet(`
+    <div class="sheet-head"><div class="grow"><div class="title">Add a credit score</div>
+      <div class="meta">Copy it from your Amex or Bank of America app</div></div></div>
+    <div class="score-form">
+      <label><span class="sheet-label">Score</span><input id="sc-score" inputmode="numeric" placeholder="300 – 850" maxlength="3" autocomplete="off"></label>
+      <label><span class="sheet-label">Date</span><input id="sc-date" type="date" value="${todayStr()}" max="${todayStr()}"></label>
+    </div>
+    <div class="sheet-label">From</div>
+    <div class="seg" role="group" aria-label="Where the score is from">${SCORE_SOURCES.map((x) => `<button type="button" data-src="${esc(x)}" aria-pressed="${x === source}">${esc(x)}</button>`).join('')}</div>
+    <div style="display:flex;gap:8px;margin-top:24px"><button class="btn secondary" id="cancel" style="flex:1">Cancel</button><button class="btn" id="save" style="flex:2">Save</button></div>`);
+  s.querySelectorAll('[data-src]').forEach((b) => (b.onclick = () => {
+    source = b.dataset.src; s.querySelectorAll('[data-src]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
+  }));
+  s.querySelector('#sc-score').focus();
+  s.querySelector('#cancel').onclick = () => closeSheet();
+  s.querySelector('#save').onclick = async () => {
+    try {
+      await api('/api/credit', { method: 'POST', body: { score: s.querySelector('#sc-score').value, date: s.querySelector('#sc-date').value, source } });
+      closeSheet(); toast('Score saved'); renderCredit();
+    } catch (e) { toast(e.message); }
+  };
+}
+
 async function renderSettings() {
   renderNav('settings');
   const [{ settings, email, plaidEnv }, rules] = await Promise.all([api('/api/settings'), api('/api/rules')]);
@@ -1136,6 +1311,7 @@ async function route() {
     else if (path === '/budgets') await renderBudgets();
     else if (path === '/recurring') await renderRecurring();
     else if (path === '/accounts') await renderAccounts();
+    else if (path === '/credit') await renderCredit();
     else if (path === '/settings') await renderSettings();
     else await renderOverview();
     window.scrollTo(0, 0);

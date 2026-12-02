@@ -19,6 +19,8 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS alerts_sent (key TEXT PRIMARY KEY, sent_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
   // Per-merchant display choices: Plaid's logo, the category icon on a chosen tile color, or your own icon image
+  // Credit scores you copy in from your card apps (Plaid has no credit score data)
+  `CREATE TABLE IF NOT EXISTS credit_scores (id INTEGER PRIMARY KEY AUTOINCREMENT, date TEXT NOT NULL, score INTEGER NOT NULL, source TEXT, created_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS merchant_prefs (merchant TEXT PRIMARY KEY COLLATE NOCASE, hide_logo INTEGER DEFAULT 0, tile_color TEXT)`,
 ];
 // Columns added after a table first shipped

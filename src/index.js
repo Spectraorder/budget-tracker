@@ -128,6 +128,40 @@ route('GET', '/api/accounts', async (env) => ({
   netWorth: await netWorth(env.DB),
 }));
 
+// ---------- Credit score ----------
+// Scores are entered by hand; utilization comes from the linked cards (hidden ones included,
+// since the credit bureaus count every card)
+route('GET', '/api/credit', async (env) => {
+  const scores = await all(env.DB, 'SELECT id, date, score, source FROM credit_scores ORDER BY date ASC, id ASC');
+  const cards = await all(env.DB,
+    `SELECT a.account_id, a.name, a.mask, a.current, a.credit_limit, a.hidden, i.institution
+     FROM accounts a JOIN items i ON i.item_id=a.item_id WHERE a.type='credit' ORDER BY i.institution, a.name`);
+  const rows = cards.map((c) => ({
+    account_id: c.account_id, name: c.name, mask: c.mask, institution: c.institution, hidden: c.hidden,
+    balance: Math.max(0, c.current || 0), limit: c.credit_limit || null,
+  }));
+  const withLimit = rows.filter((c) => c.limit);
+  const balance = withLimit.reduce((s, c) => s + c.balance, 0);
+  const limit = withLimit.reduce((s, c) => s + c.limit, 0);
+  return { scores, cards: rows, utilization: limit ? { balance, limit, ratio: balance / limit } : null };
+});
+
+route('POST', '/api/credit', async (env, req) => {
+  const { date, score, source } = await req.json();
+  const n = Math.round(Number(score));
+  if (!(n >= 300 && n <= 850)) return json({ error: 'Scores run from 300 to 850' }, 400);
+  if (!isDate(date)) return json({ error: 'Pick a date' }, 400);
+  const src = String(source || '').trim().slice(0, 60) || null;
+  await env.DB.prepare('INSERT INTO credit_scores (date, score, source, created_at) VALUES (?, ?, ?, ?)')
+    .bind(date, n, src, new Date().toISOString()).run();
+  return { ok: true };
+});
+
+route('DELETE', '/api/credit/:id', async (env, req, url, params) => {
+  await env.DB.prepare('DELETE FROM credit_scores WHERE id=?').bind(Number(params.id)).run();
+  return { ok: true };
+});
+
 route('PATCH', '/api/accounts/:id', async (env, req, url, params) => {
   const { hidden } = await req.json();
   await env.DB.prepare('UPDATE accounts SET hidden=? WHERE account_id=?').bind(hidden ? 1 : 0, params.id).run();
