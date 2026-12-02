@@ -110,6 +110,15 @@ export function budgetModel(byCat, limits = {}, averages = {}) {
   return { groups, buckets, totalBudget };
 }
 
+// Total spending per month, for the month picker on the Overview
+export async function monthlyTotals(env) {
+  const rows = await all(env.DB,
+    `SELECT substr(t.date, 1, 7) AS month, ROUND(SUM(t.amount), 2) AS spent
+     FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+     WHERE ${SPEND_WHERE} GROUP BY month ORDER BY month`, ...NON_SPEND);
+  return { months: rows, thisMonth: monthOf(localDate(env)) };
+}
+
 // Average monthly spend per category over the last 3 full months, to help set budgets.
 export async function categoryAverages(env) {
   const thisMonth = monthOf(localDate(env));
