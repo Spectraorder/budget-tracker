@@ -910,5 +910,16 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 /* Income card: the note under the income bar, and the Living pace block */
 .inc-note { margin-top: 6px; }
 .inc-note a { color: var(--accent-text); }
-.pace-block { margin-top: 16px; padding-top: 4px; border-top: 1px solid var(--line); }
+.pace-block { margin-top: 16px; padding-top: 0; border-top: 1px solid var(--line); }
 .flow-track span.striped-accent { background: repeating-linear-gradient(135deg, var(--accent) 0 3px, color-mix(in srgb, var(--accent) 40%, transparent) 3px 6px); }
+
+/* Income card: the plan bar header, and the one-bar Living pace (fill, tick, striped overspend) */
+.plan-head { display: flex; justify-content: space-between; align-items: baseline; margin-top: 16px; }
+.plan-head b { font-family: var(--mono); font-weight: 500; font-size: 14px; }
+.income .bi-bar { margin-top: 8px; }
+.pace-track { position: relative; height: 12px; border-radius: 6px; background: var(--track); margin-top: 8px; }
+.pace-track .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px 0 0 6px; background: var(--accent); }
+.pace-track .over { position: absolute; top: 0; bottom: 0; border-radius: 0 6px 6px 0; background: repeating-linear-gradient(135deg, var(--neg) 0 3px, color-mix(in srgb, var(--neg) 40%, transparent) 3px 6px); }
+.pace-track .tick { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
+.tick-key { width: 2px !important; height: 12px !important; background: var(--ink); border-radius: 1px; }
+.over-key-i { background: repeating-linear-gradient(135deg, var(--neg) 0 2px, color-mix(in srgb, var(--neg) 40%, transparent) 2px 5px); }

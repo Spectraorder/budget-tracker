@@ -266,41 +266,47 @@ function incomeCard(ov) {
     : ov.avgIncome ? `Usually ${fmt(ov.avgIncome)} a month` : '';
   const deposits = `#/activity?cat=Income&month=${ov.month}`;
 
-  // Income for the whole month in one bar: solid = what's arrived, striped = still expected.
-  // Pay lands at the end of the month, so this is against the month, not the day.
+  // How the month's expected income is planned: Living, Bills and what's left to save (as on Budgets)
   const expected = ov.plannedIncome || ov.avgIncome || ov.prevIncome || 0;
-  const scale = Math.max(expected, ov.income, 1);
   const next = (ov.expectedIncome || [])[0];
-  const incomeBar = `
-      <div class="flow">
-        <div class="flow-row"><span class="flow-label">Income</span>
-          <span class="flow-track stack" role="img" aria-label="${fmt(ov.income)} of ${fmt(expected)} expected in ${esc(monthLong)}">
-            <span style="width:${(ov.income / scale) * 100}%;background:var(--pos)"></span>
-            ${expected > ov.income ? `<span class="striped" style="width:${((expected - ov.income) / scale) * 100}%"></span>` : ''}
-          </span>
-          <span class="flow-num">${fmt(ov.income)} <span class="muted">/ ${fmt(expected)}</span></span></div>
-      </div>
-      <div class="meta inc-note">${ov.income >= expected ? `All of the expected ${fmt(expected)} is in`
-        : `${fmt(expected - ov.income)} still to come${next && ov.isCurrent ? ` · paycheck around ${esc(shortDay(next.expectedDate))}` : ''}`}
-        · ${ov.plannedIncome ? 'your expected income · <a href="#/budgets">change</a>' : `usual income, <a href="#/budgets">set yours</a>`}</div>`;
-
-  // Living pace: the Living budget spread evenly over the month, against what Living has spent
   const living = ov.buckets.find((b) => b.key === 'Living');
+  const bills = ov.buckets.find((b) => b.key === 'Bills');
+  const lv = living?.limit || 0; const bl = bills?.limit || 0;
+  const save = expected - lv - bl;
+  const pScale = Math.max(expected, lv + bl, 1);
+  const seg = (v, color, label) => (v > 0 ? `<span style="width:${(v / pScale) * 100}%;background:${color}" title="${esc(label)} ${fmt(v)}"></span>` : '');
+  const planBar = `
+      <div class="plan-head small"><span class="sec">Expected income</span><b class="num">${fmt(expected)}</b></div>
+      <div class="bi-bar" role="img" aria-label="Living ${fmt(lv)}, Bills ${fmt(bl)}, ${save >= 0 ? `left to save ${fmt(save)}` : `${fmt(-save)} short`} of ${fmt(expected)}">
+        ${seg(lv, '#7c9cff', 'Living')}${seg(bl, '#c9a24a', 'Bills')}${seg(save, 'color-mix(in srgb, var(--pos) 55%, transparent)', 'Left to save')}
+      </div>
+      <div class="bi-key small sec"><span><i style="background:#7c9cff"></i>Living ${fmt(lv)}</span><span><i style="background:#c9a24a"></i>Bills ${fmt(bl)}</span>
+        <span class="${save >= 0 ? '' : 'neg'}"><i style="background:color-mix(in srgb, var(--pos) 55%, transparent)"></i>${save >= 0 ? `Left to save ${fmt(save)}` : `Budgets exceed income by ${fmt(-save)}`}</span></div>
+      <div class="meta inc-note">${ov.income >= expected ? 'All of it is in' : `${fmt(ov.income)} in so far${next && ov.isCurrent ? ` · paycheck around ${esc(shortDay(next.expectedDate))}` : ''}`}
+        · ${ov.plannedIncome ? '<a href="#/budgets">change</a>' : 'your usual income · <a href="#/budgets">set yours</a>'}</div>`;
+
+  // Living pace in one bar: Living spending fills it, a tick marks the pace for today
+  // (the Living budget spread evenly over the month), and anything past the tick is striped red
   let pace = '';
-  if (living?.limit) {
+  if (lv) {
     const day = ov.isCurrent ? ov.dayNum : ov.daysInMonth;
-    const perDay = living.limit / ov.daysInMonth;
+    const perDay = lv / ov.daysInMonth;
     const byToday = perDay * day;
-    const pScale = Math.max(byToday, living.spent, 1);
+    const spent = Math.max(0, living.spent);
+    const sc = Math.max(byToday, spent, 1) * 1.08; // a little room past the furthest mark
+    const within = Math.min(spent, byToday);
     const net = byToday - living.spent;
     pace = `
       <div class="pace-block">
-        <div class="flow">
-          <div class="flow-row"><span class="flow-label">${ov.isCurrent ? 'Living pace' : 'Living'}</span><span class="flow-track"><span class="striped-accent" style="width:${(byToday / pScale) * 100}%"></span></span><span class="flow-num">${fmt(byToday)}</span></div>
-          <div class="flow-row"><span class="flow-label">Spent</span><span class="flow-track"><span style="width:${(Math.max(0, living.spent) / pScale) * 100}%;background:${net >= 0 ? 'var(--accent)' : 'var(--neg)'}"></span></span><span class="flow-num">${fmt(living.spent)}</span></div>
+        <div class="plan-head small"><span class="sec">Living ${ov.isCurrent ? 'pace' : 'spending'}</span><b class="num">${fmt(living.spent)} <span class="muted">/ ${fmt(byToday)}</span></b></div>
+        <div class="pace-track" role="img" aria-label="Living spent ${fmt(living.spent)}, pace ${fmt(byToday)}">
+          <span class="fill" style="width:${(within / sc) * 100}%"></span>
+          ${spent > byToday ? `<span class="over" style="left:${(byToday / sc) * 100}%;width:${((spent - byToday) / sc) * 100}%"></span>` : ''}
+          <span class="tick" style="left:${(byToday / sc) * 100}%" title="${ov.isCurrent ? 'Pace for today' : 'Living budget'} ${fmt(byToday)}"></span>
         </div>
+        <div class="flow-key small muted"><span><i style="background:var(--accent)"></i>Spent</span><span><i class="tick-key"></i>${ov.isCurrent ? 'Pace for today' : 'Budget'}</span>${spent > byToday ? '<span><i class="over-key-i"></i>Over pace</span>' : ''}</div>
         <div class="flow-net ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? `${fmt(net)} under` : `${fmt(-net)} over`} ${ov.isCurrent ? 'the Living pace so far' : 'the Living budget'}</div>
-        <div class="meta">Living ${fmt(living.limit)} ÷ ${ov.daysInMonth} days = ${fmt(perDay)} a day${ov.isCurrent ? ` · day ${ov.dayNum}` : ''}</div>
+        <div class="meta">Living ${fmt(lv)} ÷ ${ov.daysInMonth} days = ${fmt(perDay)} a day${ov.isCurrent ? ` · day ${ov.dayNum}` : ''}</div>
       </div>`;
   }
 
@@ -309,7 +315,7 @@ function incomeCard(ov) {
     <div class="card-foot">
       <div class="inc-fig num ${ov.income ? 'pos' : 'muted'}" data-count="${ov.income}">${fmt(ov.income)}</div>
       ${compare ? `<div class="small sec">${compare}</div>` : ''}
-      ${expected ? incomeBar : ''}
+      ${expected ? planBar : ''}
       ${pace}
     </div>
     ${ov.incomeSources.length || (ov.expectedIncome || []).length ? `<div class="rows">${ov.incomeSources.map((r) => `
@@ -733,6 +739,8 @@ async function renderOverview() {
             <span><i style="background:var(--ink-3);opacity:.55"></i>${esc(prevName)}</span></div>
         </section>
 
+        ${incomeCard(ov)}
+
         <section class="card tint-violet">
           <div class="card-head"><h2>Budgets</h2><a href="#/budgets">${budgeted.length ? 'Edit' : 'Set up'}</a></div>
           ${budgeted.length ? `<div class="bblocks">${budgeted.map((b) => budgetBlock(b, ov)).join('')}</div>`
@@ -743,7 +751,6 @@ async function renderOverview() {
       </div>
 
       <div class="stack">
-        ${incomeCard(ov)}
 
         <section class="card tint-gold">
           <div class="card-head"><h2>Coming up</h2><a href="#/recurring">${fmt(rec.monthlyTotal)}/mo</a></div>
