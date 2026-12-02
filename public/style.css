@@ -985,3 +985,50 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .hub-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-wash); color: var(--accent-text); margin-bottom: 4px; }
 .hub-ic .i { width: 20px; height: 20px; }
 @media (min-width: 900px) { .hub-menu, .hub-back { display: none; } }
+
+/* ---------- Liquid Glass style (iPhone): a floating frosted bar and chooser ----------
+   A see-through surface that blurs and brightens what's behind it, a light edge along the
+   top like glass catching light, and a soft pill behind the current tab. */
+@media (max-width: 899px) {
+  :root { --glass: color-mix(in srgb, var(--card) 58%, transparent); --glass-edge: rgba(255, 255, 255, 0.16); }
+  #tabs {
+    left: 12px; right: 12px; bottom: calc(8px + env(safe-area-inset-bottom));
+    padding: 6px; border-top: 0; border-radius: 28px;
+    background: var(--glass);
+    backdrop-filter: blur(22px) saturate(1.9) brightness(1.08); -webkit-backdrop-filter: blur(22px) saturate(1.9) brightness(1.08);
+    box-shadow: 0 12px 32px rgba(0, 0, 0, 0.38), 0 2px 6px rgba(0, 0, 0, 0.2),
+      inset 0 1px 0 var(--glass-edge), inset 0 0 0 0.5px rgba(255, 255, 255, 0.10);
+  }
+  /* the sheen: brighter at the top edge, fading down */
+  #tabs::before {
+    content: ""; position: absolute; inset: 0; border-radius: inherit; pointer-events: none;
+    background: linear-gradient(180deg, rgba(255, 255, 255, 0.10), rgba(255, 255, 255, 0) 45%);
+  }
+  #tabs a, #tabs button { position: relative; min-height: 52px; justify-content: center; border-radius: 22px; transition: color 150ms var(--ease), background-color 200ms var(--ease); }
+  #tabs a.on { background: color-mix(in srgb, var(--ink) 9%, transparent); }
+  /* the center button sits inside the bar now, as a glossy accent bubble */
+  .hub-btn {
+    width: 44px; height: 44px; margin-top: 0;
+    background: radial-gradient(120% 90% at 30% 20%, color-mix(in srgb, white 35%, var(--accent)), var(--accent) 55%);
+    box-shadow: 0 4px 14px color-mix(in srgb, var(--accent) 45%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.45);
+  }
+  #tabs .hub > span:last-child { display: none; }
+  /* the chooser: the same glass, tiles of lighter glass */
+  .hub-back { background: rgba(10, 10, 9, 0.25); backdrop-filter: blur(2px); -webkit-backdrop-filter: blur(2px); }
+  .hub-menu {
+    left: 12px; right: 12px; bottom: calc(80px + env(safe-area-inset-bottom)); border-radius: 26px;
+    background: var(--glass);
+    backdrop-filter: blur(24px) saturate(1.9) brightness(1.08); -webkit-backdrop-filter: blur(24px) saturate(1.9) brightness(1.08);
+    box-shadow: 0 16px 40px rgba(0, 0, 0, 0.45), inset 0 1px 0 var(--glass-edge), inset 0 0 0 0.5px rgba(255, 255, 255, 0.10);
+  }
+  .hub-menu a { background: color-mix(in srgb, var(--ink) 7%, transparent); border-radius: 18px; }
+  .hub-menu a.on { background: color-mix(in srgb, var(--accent) 18%, transparent); box-shadow: inset 0 0 0 1px color-mix(in srgb, var(--accent) 60%, transparent); }
+}
+@media (max-width: 899px) and (prefers-color-scheme: light) {
+  :root:not([data-theme="dark"]) { --glass-edge: rgba(255, 255, 255, 0.7); }
+}
+
+/* the chooser closes the way it opened: fade and drop back toward the button */
+.hub-menu.closing { animation: hub-out 170ms var(--ease) forwards; pointer-events: none; }
+.hub-back.closing { animation: fade 170ms var(--ease) reverse forwards; pointer-events: none; }
+@keyframes hub-out { to { opacity: 0; transform: translateY(10px) scale(0.96); } }

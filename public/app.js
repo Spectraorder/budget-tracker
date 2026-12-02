@@ -244,7 +244,7 @@ const HUB = [
 
 /** The center button's chooser: three big tiles that rise above the tab bar. */
 function toggleHub(active) {
-  const open = document.querySelector('.hub-menu');
+  const open = document.querySelector('.hub-menu:not(.closing)');
   const btn = document.getElementById('hub-tab');
   if (open) { closeHub(); return; }
   const back = document.createElement('div');
@@ -264,7 +264,12 @@ function toggleHub(active) {
 }
 function hubEsc(e) { if (e.key === 'Escape') closeHub(); }
 function closeHub() {
-  document.querySelectorAll('.hub-menu, .hub-back').forEach((el) => el.remove());
+  // fade and drop back toward the button, then remove (instantly when motion is reduced)
+  document.querySelectorAll('.hub-menu:not(.closing), .hub-back:not(.closing)').forEach((el) => {
+    if (reduceMotion()) { el.remove(); return; }
+    el.classList.add('closing');
+    setTimeout(() => el.remove(), 180);
+  });
   const btn = document.getElementById('hub-tab');
   btn?.setAttribute('aria-expanded', 'false');
   btn?.classList.remove('open');
