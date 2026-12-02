@@ -837,6 +837,17 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) auto
 setInterval(autoSync, 5 * 60 * 1000);
 setInterval(paintSync, 60 * 1000); // keep "5 min ago" current
 
+// The Activity tab (sidebar or tab bar) always opens the default view: every category, all time,
+// most recent, no search, even when you're already on Activity. Links from elsewhere
+// (a budget, a merchant) keep their own filters.
+document.addEventListener('click', (e) => {
+  const a = e.target.closest?.('#side a[href="#/activity"], #tabs a[href="#/activity"]');
+  if (!a) return;
+  state.cat = ''; state.q = ''; state.sort = 'recent';
+  state.range = { key: 'all', label: 'All time' };
+  if (location.hash === '#/activity') { e.preventDefault(); route(); }
+});
+
 // Card border light: tell the hovered card where the mouse is (one listener for the whole app)
 {
   let frame = 0; let last = null;
@@ -1052,6 +1063,7 @@ async function renderActivity(params) {
   const all = [...categories, 'Income', 'Transfer'];
   const sortLabel = SORTS.find((s) => s.key === state.sort)?.label || 'Most recent';
   const dateSet = state.range.key !== 'all';
+  const activeCount = (state.cat ? 1 : 0) + (dateSet ? 1 : 0) + (state.sort !== 'recent' ? 1 : 0);
   // The category filter can be one category, a whole budget ("bucket:Living") or a group ("group:Food")
   const [kind, name] = state.cat.includes(':') ? state.cat.split(':') : ['cat', state.cat];
   const set = kind === 'bucket' ? buckets.find((b) => b.key === name) : kind === 'group' ? groups.find((g) => g.key === name) : null;
@@ -1060,8 +1072,14 @@ async function renderActivity(params) {
 
   $app.innerHTML = `
     ${merchant ? pageHead(nice(merchant), { back: ['Activity', '#/activity'] }) : pageHead('Activity')}
-    <div class="filters">
-      ${merchant ? '' : `<label class="search">${icon('search')}<input id="q" type="search" placeholder="Search" value="${esc(state.q)}" aria-label="Search merchants"></label>`}
+    <div class="filters ${merchant ? '' : 'compact'}">
+      ${merchant ? '' : `<label class="search">${icon('search')}<input id="q" type="search" placeholder="Search" value="${esc(state.q)}" aria-label="Search merchants"></label>
+      <button type="button" class="filters-toggle ${activeCount ? 'is-set' : ''}" id="filtersbtn" aria-haspopup="dialog" aria-label="Filters${activeCount ? `, ${activeCount} on` : ''}">${icon('filter')}${activeCount ? `<span class="badge">${activeCount}</span>` : ''}</button>`}
+      ${merchant || !activeCount ? '' : `<div class="active-chips">
+        ${state.cat ? `<span class="achip"><button type="button" data-open="catbtn">${catLead}${esc(catLabel)}</button><button type="button" class="x" data-clear="cat" aria-label="Clear ${esc(catLabel)}">×</button></span>` : ''}
+        ${dateSet ? `<span class="achip"><button type="button" data-open="datebtn">${icon('calendar')}${esc(state.range.label)}</button><button type="button" class="x" data-clear="date" aria-label="Clear dates">×</button></span>` : ''}
+        ${state.sort !== 'recent' ? `<span class="achip"><button type="button" data-open="sortbtn">${icon('sort')}${esc(sortLabel)}</button><button type="button" class="x" data-clear="sort" aria-label="Back to most recent">×</button></span>` : ''}
+      </div>`}
       <div class="filter-row">
         ${merchant ? '' : `<button type="button" class="filter-btn ${state.cat ? 'is-set' : ''}" id="catbtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Category: ${esc(catLabel)}">
           ${catLead}<span class="ellipsis">${esc(catLabel)}</span>${icon('chevron', 'chev')}</button>`}
@@ -1170,6 +1188,33 @@ async function renderActivity(params) {
     options: SORTS.map((s) => ({ value: s.key, label: s.label })),
     onPick: (v) => { state.sort = v; rerender(); },
   });
+
+  // iPhone: one Filters button opens a sheet listing the three filters; active ones show as chips
+  const open = (id) => document.getElementById(id)?.click();
+  document.getElementById('filtersbtn')?.addEventListener('click', () => {
+    const row = (id, ic, label, value, on) => `<button type="button" class="frow" data-go="${id}">
+      <span class="more-ic">${ic}</span><span class="grow">${label}<span class="meta" style="display:block">${esc(value)}</span></span>
+      ${on ? '<span class="dot-on" aria-hidden="true"></span>' : ''}${icon('right', 'chev')}</button>`;
+    const s = openSheet(`
+      <div class="sheet-head"><div class="grow"><div class="title">Filters</div></div>
+        ${activeCount ? '<button type="button" class="btn quiet" id="clearall">Clear all</button>' : ''}</div>
+      <div class="more-list">
+        ${row('catbtn', icon('filter'), 'Category', catLabel, Boolean(state.cat))}
+        ${row('datebtn', icon('calendar'), 'Dates', state.range.label, dateSet)}
+        ${row('sortbtn', icon('sort'), 'Sort', sortLabel, state.sort !== 'recent')}
+      </div>`);
+    s.querySelectorAll('[data-go]').forEach((b) => (b.onclick = () => { closeSheet(true); open(b.dataset.go); }));
+    s.querySelector('#clearall')?.addEventListener('click', () => {
+      closeSheet(true); state.cat = ''; state.range = { key: 'all', label: 'All time' }; state.sort = 'recent'; rerender();
+    });
+  });
+  $app.querySelectorAll('[data-open]').forEach((b) => (b.onclick = () => open(b.dataset.open)));
+  $app.querySelectorAll('[data-clear]').forEach((b) => (b.onclick = () => {
+    if (b.dataset.clear === 'cat') state.cat = '';
+    if (b.dataset.clear === 'date') state.range = { key: 'all', label: 'All time' };
+    if (b.dataset.clear === 'sort') state.sort = 'recent';
+    rerender();
+  }));
   await load(true);
 }
 
