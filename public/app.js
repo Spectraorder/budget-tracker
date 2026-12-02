@@ -1000,9 +1000,15 @@ async function importHistory(itemId) {
   toast('Import finished');
 }
 
+// Each card in the color of the real thing: Amex Gold is gold metal, both Bank of America
+// cards are red (debit brighter, Customized Cash deeper), Fidelity has no card so it gets Fidelity green
 function cardStyle(a, inst) {
-  const i = (inst || '').toLowerCase();
+  const i = `${inst || ''} ${a.name || ''}`.toLowerCase();
   if (i.includes('american express') || i.includes('amex')) return 'gold';
+  if (i.includes('fidelity')) return 'fidelity';
+  if (i.includes('bank of america') || i.includes('safebalance') || i.includes('customized cash')) {
+    return a.type === 'credit' ? 'bofa-credit' : 'bofa-debit';
+  }
   if (a.type === 'credit') return 'red';
   if (a.type === 'depository') return 'navy';
   return 'graphite';
@@ -1013,7 +1019,7 @@ function paymentCard(a, inst) {
   const bal = owed ? Math.abs(a.current || 0) : (a.current || 0);
   const util = owed && a.credit_limit ? Math.min(bal / a.credit_limit, 1) : null;
   return `<div class="pcard ${cardStyle(a, inst)}">
-    <div class="top"><div><div class="inst">${esc(inst)}</div><div class="acct ellipsis">${esc(a.name)}</div></div>${a.type === 'credit' ? '<span class="chip"></span>' : ''}</div>
+    <div class="top"><div><div class="inst">${esc(inst)}</div><div class="acct ellipsis">${esc(a.name)}</div></div>${a.type === 'credit' || a.type === 'depository' ? '<span class="chip"></span>' : ''}</div>
     <div><div class="small" style="opacity:.8">${owed ? 'Balance' : a.type === 'investment' ? 'Value' : 'Available'}</div>
       <div class="bal">${fmt(owed ? bal : (a.available ?? bal))}</div>
       ${util != null ? `<div class="util"><span style="width:${util * 100}%"></span></div>` : ''}</div>
@@ -1025,9 +1031,13 @@ async function renderAccounts() {
   renderNav('accounts');
   const { items, accounts, holdings, netWorth } = await api('/api/accounts');
   const instOf = Object.fromEntries(items.map((i) => [i.item_id, i.institution]));
+  // Checking and savings first, then credit cards, investments, loans; banks follow the same order
+  const order = { depository: 0, credit: 1, investment: 2, loan: 3 };
+  const rank = (a) => order[a.type] ?? 9;
+  accounts.sort((a, b) => rank(a) - rank(b));
   const visible = accounts.filter((a) => !a.hidden);
-  const order = { credit: 0, depository: 1, investment: 2, loan: 3 };
-  visible.sort((a, b) => (order[a.type] ?? 9) - (order[b.type] ?? 9));
+  const itemRank = (it) => Math.min(9, ...accounts.filter((a) => a.item_id === it.item_id).map(rank));
+  items.sort((a, b) => itemRank(a) - itemRank(b));
 
   $app.innerHTML = `${pageHead('Accounts', { right: `<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
     <div class="stats fade-in">
