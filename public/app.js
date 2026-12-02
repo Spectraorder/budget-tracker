@@ -50,7 +50,7 @@ const ICONS = {
   chevron: '<path d="m6 9 6 6 6-6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
   calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
-  more: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+  grid: '<rect width="7" height="7" x="3" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="3" rx="1.5"/><rect width="7" height="7" x="14" y="14" rx="1.5"/><rect width="7" height="7" x="3" y="14" rx="1.5"/>',
   investments: '<path d="M22 7 13.5 15.5 8.5 10.5 2 17"/><path d="M16 7h6v6"/>',
   sort: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',
 };
@@ -218,37 +218,57 @@ function renderNav(active) {
   side.hidden = false; tabs.hidden = false;
   side.querySelector('.side-nav').innerHTML = [...NAV, ['settings', 'Settings', '#/settings']]
     .map(([k, label, href]) => `<a href="${href}" class="${k === active ? 'on' : ''}" ${k === active ? 'aria-current="page"' : ''}>${icon(k)}${label}</a>`).join('');
-  // iPhone: the three pages you check most, and More for the rest
-  const inMore = MORE.some(([k]) => k === active);
-  tabs.innerHTML = NAV.filter(([k]) => TAB_KEYS.includes(k))
-    .map(([k, label, href]) => `<a href="${href}" class="${k === active ? 'on' : ''}" ${k === active ? 'aria-current="page"' : ''}>${icon(k)}<span>${label}</span></a>`).join('')
-    + `<button type="button" id="more-tab" class="${inMore ? 'on' : ''}" aria-haspopup="dialog">${icon('more')}<span>${inMore ? esc(MORE.find(([k]) => k === active)[1]) : 'More'}</span></button>`;
-  document.getElementById('more-tab').onclick = () => openMore(active);
+  // iPhone: Overview, Budgets, the center chooser (Activity, Recurring, Accounts), Investments, Settings
+  const tab = ([k, label, href]) => `<a href="${href}" class="${k === active ? 'on' : ''}" ${k === active ? 'aria-current="page"' : ''}>${icon(k)}<span>${label}</span></a>`;
+  const hubOn = HUB.find(([k]) => k === active);
+  tabs.innerHTML = [TABS[0], TABS[1]].map(tab).join('')
+    + `<button type="button" id="hub-tab" class="hub ${hubOn ? 'on' : ''}" aria-haspopup="menu" aria-expanded="false" aria-label="${hubOn ? `${hubOn[1]}, choose a page` : 'Activity, Recurring, Accounts'}">
+        <span class="hub-btn">${icon(hubOn ? hubOn[0] : 'grid')}</span><span>${hubOn ? hubOn[1] : 'Browse'}</span></button>`
+    + [TABS[2], TABS[3]].map(tab).join('');
+  document.getElementById('hub-tab').onclick = () => toggleHub(active);
   document.getElementById('side-sync').onclick = () => syncNow();
   paintSync();
 }
 
-const TAB_KEYS = ['overview', 'activity', 'budgets'];
-const MORE = [
+const TABS = [
+  ['overview', 'Overview', '#/'],
+  ['budgets', 'Budgets', '#/budgets'],
+  ['investments', 'Invest', '#/investments'],
+  ['settings', 'Settings', '#/settings'],
+];
+const HUB = [
+  ['activity', 'Activity', '#/activity', 'Every transaction'],
   ['recurring', 'Recurring', '#/recurring', 'Subscriptions and bills'],
-  ['accounts', 'Accounts', '#/accounts', 'Cards, balances, net worth'],
-  ['investments', 'Investments', '#/investments', 'Positions, contributions, dividends'],
-  ['settings', 'Settings', '#/settings', 'Alerts, email, category rules'],
+  ['accounts', 'Accounts', '#/accounts', 'Cards and balances'],
 ];
 
-/** The More sheet on iPhone: the other pages, plus sync. */
-function openMore(active) {
-  const s = openSheet(`
-    <div class="sheet-head"><div class="grow"><div class="title">More</div></div></div>
-    <div class="more-list">
-      ${MORE.map(([k, label, href, sub]) => `<a href="${href}" class="${k === active ? 'on' : ''}">
-        <span class="more-ic">${icon(k)}</span>
-        <span class="grow">${esc(label)}<span class="meta" style="display:block">${esc(sub)}</span></span>${icon('right', 'chev')}</a>`).join('')}
-    </div>
-    <button type="button" class="more-sync" id="more-sync">${icon('sync')}<span class="grow">Sync now</span>
-      <span class="meta" id="more-sync-meta">${state.lastSync ? `Last ${esc(ago(state.lastSync))}` : ''}</span></button>`);
-  s.querySelectorAll('.more-list a').forEach((a) => (a.onclick = () => closeSheet(true)));
-  s.querySelector('#more-sync').onclick = () => { closeSheet(); syncNow(); };
+/** The center button's chooser: three big tiles that rise above the tab bar. */
+function toggleHub(active) {
+  const open = document.querySelector('.hub-menu');
+  const btn = document.getElementById('hub-tab');
+  if (open) { closeHub(); return; }
+  const back = document.createElement('div');
+  back.className = 'hub-back';
+  const menu = document.createElement('div');
+  menu.className = 'hub-menu';
+  menu.setAttribute('role', 'menu');
+  menu.innerHTML = HUB.map(([k, label, href, sub]) => `<a role="menuitem" href="${href}" class="${k === active ? 'on' : ''}">
+      <span class="hub-ic">${icon(k)}</span><b>${esc(label)}</b><span class="meta">${esc(sub)}</span></a>`).join('');
+  document.body.append(back, menu);
+  btn.setAttribute('aria-expanded', 'true');
+  btn.classList.add('open');
+  back.onclick = closeHub;
+  menu.querySelectorAll('a').forEach((a) => (a.onclick = () => closeHub()));
+  menu.querySelector('a').focus({ preventScroll: true });
+  document.addEventListener('keydown', hubEsc);
+}
+function hubEsc(e) { if (e.key === 'Escape') closeHub(); }
+function closeHub() {
+  document.querySelectorAll('.hub-menu, .hub-back').forEach((el) => el.remove());
+  const btn = document.getElementById('hub-tab');
+  btn?.setAttribute('aria-expanded', 'false');
+  btn?.classList.remove('open');
+  document.removeEventListener('keydown', hubEsc);
 }
 
 function pageHead(title, { sub = '', right = '', back = '' } = {}) {
@@ -841,7 +861,7 @@ setInterval(paintSync, 60 * 1000); // keep "5 min ago" current
 // most recent, no search, even when you're already on Activity. Links from elsewhere
 // (a budget, a merchant) keep their own filters.
 document.addEventListener('click', (e) => {
-  const a = e.target.closest?.('#side a[href="#/activity"], #tabs a[href="#/activity"]');
+  const a = e.target.closest?.('#side a[href="#/activity"], #tabs a[href="#/activity"], .hub-menu a[href="#/activity"]');
   if (!a) return;
   state.cat = ''; state.q = ''; state.sort = 'recent';
   state.range = { key: 'all', label: 'All time' };
@@ -2163,6 +2183,7 @@ async function renderSettings() {
 async function route() {
   if (!store.get('pw')) return renderLogin();
   closeSheet(true);
+  closeHub();
   window.onresize = null;
   const [path, query] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(query || '');

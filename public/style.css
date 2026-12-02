@@ -957,3 +957,31 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
   .frow .grow { flex: 1; min-width: 0; }
   .dot-on { width: 8px; height: 8px; border-radius: 50%; background: var(--accent); flex: none; }
 }
+
+/* iPhone tab bar: two tabs, a raised center button that opens Activity / Recurring / Accounts, two tabs */
+#tabs .hub { position: relative; }
+.hub-btn {
+  display: grid; place-items: center; width: 48px; height: 48px; margin-top: -22px; border-radius: 50%;
+  background: var(--accent); color: var(--accent-ink);
+  box-shadow: 0 6px 18px color-mix(in srgb, var(--accent) 35%, transparent), 0 0 0 4px var(--bg);
+  transition: transform 220ms var(--ease), background-color 200ms var(--ease);
+}
+#tabs .hub .hub-btn .i { width: 22px; height: 22px; }
+#tabs .hub.open .hub-btn { transform: scale(0.92); }
+#tabs .hub.on > span:last-child { color: var(--accent-text); }
+.hub-back { position: fixed; inset: 0; z-index: 9; background: rgba(10, 10, 9, 0.45); animation: fade 180ms var(--ease); }
+.hub-menu {
+  position: fixed; z-index: 11; left: 16px; right: 16px; bottom: calc(88px + env(safe-area-inset-bottom));
+  display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; padding: 8px; border-radius: 20px;
+  background: var(--card); box-shadow: var(--shadow-float), inset 0 0 0 1px var(--line-2);
+  animation: hub-in 240ms var(--ease) both; transform-origin: 50% 100%;
+}
+@keyframes hub-in { from { opacity: 0; transform: translateY(12px) scale(0.96); } to { opacity: 1; transform: none; } }
+.hub-menu a { display: grid; justify-items: center; gap: 4px; padding: 14px 6px 12px; border-radius: 14px; text-align: center; background: var(--raised); transition: background-color 150ms var(--ease); }
+.hub-menu a:active { background: color-mix(in srgb, var(--accent) 18%, var(--raised)); }
+.hub-menu a.on { box-shadow: inset 0 0 0 1.5px var(--accent); }
+.hub-menu b { font-weight: 500; font-size: 14px; }
+.hub-menu .meta { font-size: 11px; line-height: 14px; }
+.hub-ic { display: grid; place-items: center; width: 40px; height: 40px; border-radius: 12px; background: var(--accent-wash); color: var(--accent-text); margin-bottom: 4px; }
+.hub-ic .i { width: 20px; height: 20px; }
+@media (min-width: 900px) { .hub-menu, .hub-back { display: none; } }
