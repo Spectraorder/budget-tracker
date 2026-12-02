@@ -13,7 +13,7 @@ export async function sendEmail(env, subject, html) {
     method: 'POST',
     headers: { Authorization: `Bearer ${env.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
     body: JSON.stringify({
-      from: env.EMAIL_FROM || 'Budget <onboarding@resend.dev>',
+      from: env.EMAIL_FROM || 'Margin <onboarding@resend.dev>',
       to: [env.ALERT_EMAIL],
       subject,
       html: wrap(subject, html),

@@ -1,4 +1,4 @@
-# Budget
+# Margin
 
 A free personal spending and budgeting app, similar to Rocket Money. It syncs your cards and accounts through Plaid, tracks spending by category against monthly budgets, finds subscriptions and bills, and emails you alerts and summaries. You open it on your iPhone as a home-screen app.
 
@@ -72,10 +72,10 @@ Nothing is installed system-wide. [uv](https://docs.astral.sh/uv/) provides Pyth
    ```powershell
    .\scripts\wrangler.ps1 deploy
    ```
-   It prints your URL, for example `https://budget.<your-subdomain>.workers.dev`.
+   It prints your URL, for example `https://margin.<your-subdomain>.workers.dev`.
 5. Import your Plaid connections into the deployed app:
    ```powershell
-   uv run scripts/import_items.py https://budget.<your-subdomain>.workers.dev
+   uv run scripts/import_items.py https://margin.<your-subdomain>.workers.dev
    ```
 
 ### Email alerts

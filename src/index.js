@@ -187,7 +187,7 @@ route('POST', '/api/items/:id/sync', async (env, req, url, params) => {
 // ---------- Plaid Link ----------
 route('POST', '/api/link-token', async (env, req) => {
   const { kind = 'banking', item_id } = await req.json().catch(() => ({}));
-  const body = { client_name: 'Budget', user: { client_user_id: 'owner' }, country_codes: ['US'], language: 'en' };
+  const body = { client_name: 'Margin', user: { client_user_id: 'owner' }, country_codes: ['US'], language: 'en' };
   if (item_id) {
     const item = await getItem(env, item_id); // update mode: fix a broken connection
     if (!item) return json({ error: 'Not found' }, 404);

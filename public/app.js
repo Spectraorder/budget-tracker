@@ -236,7 +236,7 @@ function renderLogin() {
   document.getElementById('tabs').hidden = true;
   document.getElementById('side').hidden = true;
   $app.innerHTML = `<div class="login"><form class="card" id="login">
-    <div class="brand"><span class="mark" aria-hidden="true"></span>Budget</div>
+    <div class="brand"><span class="mark" aria-hidden="true"></span>Margin</div>
     <label for="pw">Password</label>
     <input id="pw" type="password" autocomplete="current-password" required>
     <button class="btn full" style="margin-top:16px">Open</button>

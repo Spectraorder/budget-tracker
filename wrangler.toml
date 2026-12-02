@@ -1,4 +1,4 @@
-name = "budget"
+name = "margin"
 main = "src/index.js"
 compatibility_date = "2025-09-01"
 
