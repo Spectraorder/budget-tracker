@@ -1,7 +1,7 @@
 import { ensureSchema, all, first, getSettings, DEFAULT_SETTINGS, nowIso, batchChunks, localDate, monthOf, budgetsFor, LOGO_SQL, PREFS_JOIN } from './db.js';
 import { plaid } from './plaid.js';
 import { syncAll, syncItem, getItem } from './sync.js';
-import { overview, recurring, categoryAverages, netWorth, monthlyTotals, investments } from './insights.js';
+import { overview, recurring, categoryAverages, netWorth, monthlyTotals, investments, investmentHistory } from './insights.js';
 import { checkAlerts, sendSummary, sendEmail, isMondayLocal } from './email.js';
 import { CATEGORIES, NON_SPEND, BUDGET_KEYS, BUCKETS, GROUPS } from './categories.js';
 
@@ -24,6 +24,7 @@ const route = (method, pattern, handler) => routes.push({ method, re: new RegExp
 route('GET', '/api/overview', (env, req, url) => overview(env, url.searchParams.get('month')));
 route('GET', '/api/months', (env) => monthlyTotals(env));
 route('GET', '/api/investments', (env) => investments(env));
+route('GET', '/api/investments/history', (env) => investmentHistory(env));
 route('GET', '/api/recurring', (env) => recurring(env));
 
 // ---------- Transactions ----------

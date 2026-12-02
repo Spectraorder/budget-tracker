@@ -658,6 +658,8 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .inv-chart svg { display: block; overflow: visible; max-width: 100%; height: auto; }
 .inv-chart text { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
 .inv-chart text.v { fill: var(--ink-2); }
+.inv-value { position: relative; }
+.inv-value .chart-tip { top: 0; }
 .tick-tile {
   width: 36px; height: 36px; border-radius: 10px; flex: none; display: grid; place-items: center;
   font-family: var(--mono); font-size: 10px; font-weight: 600; letter-spacing: 0.02em;
@@ -681,6 +683,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .as-chart { position: relative; margin-top: 16px; }
 .as-chart svg { display: block; overflow: visible; max-width: 100%; height: auto; } /* fits while a resize redraw is pending */
 .as-labels text { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
+.as-labels text.v { fill: var(--ink-2); font-size: 11px; }
 .as-chart .sbar rect:not(.hit) { fill: color-mix(in srgb, var(--accent) 55%, transparent); transition: fill 120ms var(--ease); }
 .as-chart .sbar.peak rect:not(.hit) { fill: var(--accent); }
 .as-chart .sbar.on rect:not(.hit) { fill: var(--accent-text); }
@@ -713,6 +716,13 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 /* ---------- Overview income card ---------- */
 .inc-fig { font-family: var(--mono); font-size: 24px; line-height: 32px; font-weight: 500; font-variant-numeric: tabular-nums; }
 .inc-fig.muted { color: var(--ink-3); }
+.expect { margin-top: 16px; padding: 12px; border-radius: 12px; background: color-mix(in srgb, var(--pos) 7%, var(--raised)); }
+.expect-top { display: flex; justify-content: space-between; align-items: baseline; gap: 8px; }
+.expect-top b { font-family: var(--mono); font-weight: 500; font-size: 14px; }
+.expect-bar { height: 6px; border-radius: 3px; margin: 8px 0 6px; background: repeating-linear-gradient(135deg, color-mix(in srgb, var(--pos) 30%, transparent) 0 2px, transparent 2px 6px), var(--card); overflow: hidden; }
+.expect-bar span { display: block; height: 100%; border-radius: 3px; background: var(--pos); }
+.expected-row .tile { opacity: 0.6; }
+.expected-row .grow { color: var(--ink-2); }
 .flow { display: grid; gap: 8px; margin-top: 16px; }
 .flow-row { display: grid; grid-template-columns: 52px minmax(0, 1fr) auto; align-items: center; gap: 10px; font-size: 13px; }
 .flow-label { color: var(--ink-2); }

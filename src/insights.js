@@ -63,12 +63,14 @@ export async function overview(env, month) {
 
   // Money in: this month's deposits by source, last month's total, and the 3-month average
   const INCOME_WHERE = `a.hidden=0 AND a.type IN ('credit','depository') AND t.category='Income'`;
-  const [incomeSources, prevIncome, avgIncome] = await Promise.all([
-    all(db, `SELECT t.merchant, ROUND(-SUM(t.amount), 2) AS amount, COUNT(*) AS n, MAX(t.date) AS lastDate,
+  const sourcesIn = (m) => all(db, `SELECT t.merchant, ROUND(-SUM(t.amount), 2) AS amount, COUNT(*) AS n, MAX(t.date) AS lastDate,
                MAX(${LOGO_SQL}) AS logo, MAX(p.tile_color) AS tile_color, MAX(p.icon_url) AS icon, 'Income' AS category
              FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
              WHERE ${INCOME_WHERE} AND t.date >= ? AND t.date <= ?
-             GROUP BY t.merchant ORDER BY amount DESC`, `${month}-01`, `${month}-31`),
+             GROUP BY t.merchant ORDER BY amount DESC`, `${m}-01`, `${m}-31`);
+  const [incomeSources, prevIncomeSources, prevIncome, avgIncome] = await Promise.all([
+    sourcesIn(month),
+    sourcesIn(prev),
     first(db, `SELECT ROUND(-SUM(t.amount), 2) AS v FROM transactions t JOIN accounts a ON a.account_id=t.account_id
                WHERE ${INCOME_WHERE} AND t.date >= ? AND t.date <= ?`, `${prev}-01`, `${prev}-31`),
     first(db, `SELECT ROUND(-SUM(t.amount) / 3, 2) AS v FROM transactions t JOIN accounts a ON a.account_id=t.account_id
@@ -86,6 +88,11 @@ export async function overview(env, month) {
     prevSpentToDate: round(prevToDate.reduce((s, c) => s + c.spent, 0)),
     categories, cumulative: isCurrent ? cumulative.slice(0, dayNum) : cumulative, prevCumulative,
     incomeSources, prevIncome: prevIncome?.v || 0, avgIncome: avgIncome?.v || 0,
+    // last month's payers not seen yet this month: expected around the same day
+    expectedIncome: isCurrent ? prevIncomeSources
+      .filter((r) => r.amount > 0 && !incomeSources.some((c) => c.merchant === r.merchant))
+      .map((r) => ({ ...r, expectedDate: `${month}-${String(Math.min(Number(r.lastDate.slice(8)), daysInMonth(month))).padStart(2, '0')}` }))
+      .sort((a, b) => (a.expectedDate < b.expectedDate ? -1 : 1)) : [],
     topMerchants: merchants, netWorth: nw, items,
     lastSync: items.map((i) => i.last_sync).filter(Boolean).sort().pop() || null,
   };
@@ -99,10 +106,13 @@ export async function overview(env, month) {
 export function budgetModel(byCat, limits = {}, averages = {}) {
   const spentBy = Object.fromEntries(byCat.map((c) => [c.category, c.spent]));
   const catLimits = allocate(limits, averages);
+  // Highest spending first, everywhere: groups within a budget and categories within a group
+  // (ties go to the bigger limit)
+  const bySpent = (a, b) => b.spent - a.spent || (b.limit || 0) - (a.limit || 0);
   const groups = GROUPS.map((g) => {
     const cats = g.cats
       .map((c) => ({ category: c, spent: round(spentBy[c] || 0), limit: catLimits[c] != null ? round(catLimits[c]) : null, average: averages[c] || 0 }))
-      .sort((a, b) => (b.limit || 0) - (a.limit || 0) || b.spent - a.spent);
+      .sort(bySpent);
     const hasLimit = limits[`bucket:${g.bucket}`] > 0;
     return {
       key: g.key, bucket: g.bucket, color: g.color, members: g.cats, cats,
@@ -110,7 +120,7 @@ export function budgetModel(byCat, limits = {}, averages = {}) {
       limit: hasLimit ? round(cats.reduce((s, c) => s + (c.limit || 0), 0)) : null,
       average: round(cats.reduce((s, c) => s + c.average, 0)),
     };
-  });
+  }).sort(bySpent);
   const buckets = BUCKETS.map((b) => {
     const gs = groups.filter((g) => g.bucket === b.key);
     return {
@@ -318,4 +328,98 @@ export async function investments(env) {
     accounts: accts, value, contributed, gain: round(value - contributed), dividends: round(dividends),
     since: mine[0]?.date || null, typicalDeposit, positions, months, activity,
   };
+}
+
+/**
+ * Daily closing prices for a ticker since a date, cached in the prices table and refreshed once a day.
+ * Only the ticker symbol leaves the app. Returns {} if the price service can't be reached.
+ */
+async function dailyCloses(env, ticker, fromDate) {
+  const db = env.DB;
+  const today = localDate(env);
+  const have = await first(db, 'SELECT MIN(date) AS lo, MAX(date) AS hi FROM prices WHERE ticker=?', ticker);
+  const fresh = have?.hi && have.lo <= fromDate && (Date.now() - Date.parse(`${have.hi}T21:00:00Z`)) < 36 * 3600e3;
+  const stamp = await first(db, "SELECT value FROM settings WHERE key=?", `prices:${ticker}`);
+  if (!fresh && stamp?.value !== today) {
+    try {
+      const p1 = Math.floor(Date.parse(`${fromDate}T00:00:00Z`) / 1000) - 7 * 86400;
+      const p2 = Math.floor(Date.now() / 1000) + 86400;
+      const r = await fetch(`https://query1.finance.yahoo.com/v8/finance/chart/${encodeURIComponent(ticker)}?period1=${p1}&period2=${p2}&interval=1d`,
+        { headers: { 'User-Agent': 'Mozilla/5.0' }, cf: { cacheTtl: 3600 } });
+      const j = await r.json();
+      const res = j?.chart?.result?.[0];
+      const ts = res?.timestamp || [];
+      const closes = res?.indicators?.quote?.[0]?.close || [];
+      const tz = res?.meta?.exchangeTimezoneName || 'America/New_York';
+      const stmts = [];
+      ts.forEach((t, i) => {
+        if (closes[i] == null) return;
+        const date = new Date(t * 1000).toLocaleDateString('en-CA', { timeZone: tz });
+        stmts.push(db.prepare('INSERT OR REPLACE INTO prices (ticker, date, close) VALUES (?, ?, ?)').bind(ticker, date, closes[i]));
+      });
+      stmts.push(db.prepare('INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)').bind(`prices:${ticker}`, today));
+      for (let i = 0; i < stmts.length; i += 50) await db.batch(stmts.slice(i, i + 50));
+    } catch (e) { console.log('price fetch failed', ticker, e.message); }
+  }
+  const rows = await all(db, 'SELECT date, close FROM prices WHERE ticker=? AND date >= ? ORDER BY date', ticker, addDays(fromDate, -7));
+  return Object.fromEntries(rows.map((r) => [r.date, r.close]));
+}
+const addDays = (iso, n) => new Date(Date.parse(`${iso}T12:00:00Z`) + n * 864e5).toISOString().slice(0, 10);
+
+/**
+ * What the investment accounts were worth each day, next to what had been put in by then.
+ * Shares come from the buy/sell history; prices from daily closes (or the trade prices when
+ * closes aren't available).
+ */
+export async function investmentHistory(env) {
+  const db = env.DB;
+  const [accts, txs, secs] = await Promise.all([
+    all(db, "SELECT account_id FROM accounts WHERE type='investment' AND hidden=0"),
+    all(db, 'SELECT account_id, security_id, date, type, subtype, amount, quantity, price FROM inv_transactions ORDER BY date, id'),
+    all(db, 'SELECT security_id, ticker, is_cash, close_price, close_price_as_of FROM securities'),
+  ]);
+  const visible = new Set(accts.map((a) => a.account_id));
+  const mine = txs.filter((t) => visible.has(t.account_id));
+  if (!mine.length) return { points: [] };
+  const sec = Object.fromEntries(secs.map((s) => [s.security_id, s]));
+  const start = mine[0].date;
+  const today = localDate(env);
+
+  // prices per security: daily closes, plus each trade's own price and the latest close as fallbacks
+  const priceBook = {};
+  for (const id of new Set(mine.map((t) => t.security_id).filter(Boolean))) {
+    const s = sec[id] || {};
+    if (s.is_cash) continue;
+    const book = s.ticker ? await dailyCloses(env, s.ticker, start) : {};
+    for (const t of mine) if (t.security_id === id && t.price > 0 && !(t.date in book)) book[t.date] = t.price;
+    if (s.close_price && s.close_price_as_of && !(s.close_price_as_of in book)) book[s.close_price_as_of] = s.close_price;
+    priceBook[id] = book;
+  }
+
+  // Value = settled cash + the money market fund + shares at that day's price.
+  // Every transaction moves cash by its amount (Plaid: positive = cash out), so a purchase leaves cash
+  // the day it happens even when the money market sale that pays for it settles days later.
+  const shares = {}; const last = {};
+  let invested = 0; let cash = 0; let fund = 0;
+  const byDate = {};
+  for (const t of mine) (byDate[t.date] ||= []).push(t);
+  const points = [];
+  for (let d = start; d <= today; d = addDays(d, 1)) {
+    for (const t of byDate[d] || []) {
+      if (t.type === 'cash' && (t.subtype === 'deposit' || t.subtype === 'withdrawal')) invested -= t.amount;
+      cash -= t.amount || 0;
+      if (t.security_id && (t.type === 'buy' || t.type === 'sell' || t.type === 'transfer')) {
+        if (sec[t.security_id]?.is_cash) fund += t.quantity || 0;
+        else shares[t.security_id] = (shares[t.security_id] || 0) + (t.quantity || 0);
+      }
+    }
+    let value = cash + fund;
+    for (const [id, q] of Object.entries(shares)) {
+      const p = priceBook[id]?.[d];
+      if (p != null) last[id] = p;
+      value += q * (last[id] || 0);
+    }
+    points.push({ date: d, value: round(value), invested: round(invested) });
+  }
+  return { points };
 }

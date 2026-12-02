@@ -19,6 +19,8 @@ const SCHEMA = [
     id TEXT PRIMARY KEY, item_id TEXT, account_id TEXT, security_id TEXT, date TEXT, name TEXT,
     type TEXT, subtype TEXT, amount REAL, quantity REAL, price REAL)`,
   `CREATE INDEX IF NOT EXISTS inv_date ON inv_transactions(date)`,
+  // Daily closing prices for held tickers (for the value-over-time chart)
+  `CREATE TABLE IF NOT EXISTS prices (ticker TEXT NOT NULL, date TEXT NOT NULL, close REAL, PRIMARY KEY (ticker, date))`,
   `CREATE TABLE IF NOT EXISTS securities (
     security_id TEXT PRIMARY KEY, ticker TEXT, name TEXT, type TEXT, close_price REAL, close_price_as_of TEXT, is_cash INTEGER DEFAULT 0)`,
   // The starting budgets, used for any month before you set one for a specific month

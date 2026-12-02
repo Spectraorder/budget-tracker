@@ -243,21 +243,35 @@ function incomeCard(ov) {
     ? (ov.isCurrent ? `${fmt(ov.prevIncome)} in all of ${prevName}` : `<b class="${diff >= 0 ? 'pos' : 'neg'}">${fmt(Math.abs(diff))} ${diff >= 0 ? 'more' : 'less'}</b> than ${prevName}`)
     : ov.avgIncome ? `Usually ${fmt(ov.avgIncome)} a month` : '';
   const deposits = `#/activity?cat=Income&month=${ov.month}`;
+  // This month: what to expect, from the last 3 months (or last month when that's all there is)
+  const expected = ov.isCurrent ? (ov.avgIncome || ov.prevIncome) : 0;
+  const expectBlock = expected ? `
+      <div class="expect">
+        <div class="expect-top small"><span class="sec">Expected this month</span><b class="num">about ${fmt(expected)}</b></div>
+        <div class="expect-bar" role="img" aria-label="${fmt(ov.income)} of about ${fmt(expected)} expected">
+          <span style="width:${Math.min(1, ov.income / expected) * 100}%"></span></div>
+        <div class="meta">${ov.income >= expected ? 'All of the usual income is in' : `${fmt(Math.max(0, expected - ov.income))} still to come`} · based on ${ov.avgIncome ? 'the last 3 months' : prevName}</div>
+      </div>` : '';
+  const pending = (ov.expectedIncome || []).map((r) => `
+      <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}" class="expected-row">${tile(r)}
+        <span class="grow ellipsis">${esc(nice(r.merchant))}<span class="meta" style="display:block">Expected around ${esc(shortDay(r.expectedDate))} · ${r.n > 1 ? `${r.n} deposits` : 'like'} last month</span></span>
+        <span class="amount muted">~${fmt(r.amount)}</span></a>`).join('');
   return `<section class="card income tint-pos">
     <div class="card-head"><h2>Income</h2><a href="${deposits}">Deposits</a></div>
     <div class="card-foot">
       <div class="inc-fig num ${ov.income ? 'pos' : 'muted'}" data-count="${ov.income}">${fmt(ov.income)}</div>
       ${compare ? `<div class="small sec">${compare}</div>` : ''}
+      ${expectBlock}
       <div class="flow" role="img" aria-label="Earned ${fmt(ov.income)}, spent ${fmt(ov.spent)}">
         <div class="flow-row"><span class="flow-label">Earned</span><span class="flow-track"><span style="width:${(ov.income / scale) * 100}%;background:var(--pos)"></span></span><span class="flow-num">${fmt(ov.income)}</span></div>
         <div class="flow-row"><span class="flow-label">Spent</span><span class="flow-track"><span style="width:${(ov.spent / scale) * 100}%;background:var(--accent)"></span></span><span class="flow-num">${fmt(ov.spent)}</span></div>
       </div>
       <div class="flow-net ${net >= 0 ? 'pos' : 'neg'}">${net >= 0 ? `${fmt(net)} left over` : `${fmt(-net)} more spent than earned`}${ov.isCurrent ? ' so far' : ''}</div>
     </div>
-    ${ov.incomeSources.length ? `<div class="rows">${ov.incomeSources.map((r) => `
+    ${ov.incomeSources.length || pending ? `<div class="rows">${ov.incomeSources.map((r) => `
       <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}">${tile(r)}
         <span class="grow ellipsis">${esc(nice(r.merchant))}<span class="meta" style="display:block">${r.n} deposit${r.n > 1 ? 's' : ''} · last ${esc(shortDay(r.lastDate))}</span></span>
-        <span class="amount in">+${fmt(r.amount)}</span></a>`).join('')}</div>`
+        <span class="amount in">+${fmt(r.amount)}</span></a>`).join('')}${pending}</div>`
       : `<div class="card-foot small muted" style="padding-top:0">No income yet ${ov.isCurrent ? 'this month' : `in ${esc(monthName(ov.month, { month: 'long' }))}`}</div>`}
   </section>`;
 }
@@ -508,7 +522,7 @@ function budgetBlock(b, ov) {
   const groups = ov.groups.filter((g) => g.bucket === b.key);
   const cats = groups.flatMap((g) => g.cats);
   const kids = b.key === 'Bills'
-    ? cats.filter((c) => c.limit || c.spent).map((c) => ({ key: c.category, color: catColor(c.category), spent: c.spent, limit: c.limit, filter: c.category }))
+    ? cats.filter((c) => c.limit || c.spent).map((c) => ({ key: c.category, color: catColor(c.category), spent: c.spent, limit: c.limit, filter: c.category })).sort((a, b) => b.spent - a.spent || (b.limit || 0) - (a.limit || 0))
     : groups.filter((g) => g.limit || g.spent).map((g) => ({ ...g, filter: `group:${g.key}` }));
   const left = b.limit - b.spent;
   const pct = Math.round((b.spent / b.limit) * 100);
@@ -1019,12 +1033,9 @@ async function renderActivity(params) {
       onCat: (c) => { state.cat = c; rerender(); },
     });
     draw();
-    // the chart is drawn at the card's real width, so redraw it when the window changes size
-    let lastW = el.clientWidth;
-    window.onresize = () => {
-      clearTimeout(window.__rz);
-      window.__rz = setTimeout(() => { if (el.isConnected && el.clientWidth !== lastW) { lastW = el.clientWidth; draw(); } }, 120);
-    };
+    // drawn at the card's real width: redraw whenever that width changes (window resize, or the
+    // scrollbar appearing once the list loads)
+    redrawOnResize(el, draw);
   };
 
   const byDate = state.sort === 'recent' || state.sort === 'oldest';
@@ -1160,8 +1171,13 @@ function activitySummary(el, sum, { showCats, onRange, onCat }) {
     </g>`;
   }).join('');
   const avgY = 6 + ih - (avgPer / max) * ih;
-  const ticks = [0, Math.floor((bins.length - 1) / 2), bins.length - 1].filter((v, i, a) => a.indexOf(v) === i);
-  const tickLabel = (b) => (unit === 'month' ? monthName(b.key, { month: 'short', year: '2-digit' }) : shortDay(b.start));
+  // a short range labels every bar (with the weekday) and shows each amount; longer ones label the ends and middle
+  const few = bins.length <= 14;
+  const ticks = few ? bins.map((_, i) => i) : [0, Math.floor((bins.length - 1) / 2), bins.length - 1].filter((v, i, a) => a.indexOf(v) === i);
+  const tickLabel = (b) => (unit === 'month' ? monthName(b.key, { month: 'short', year: '2-digit' })
+    : few && unit === 'day' && bw >= 44 ? `${new Date(`${b.start}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })} ${Number(b.start.slice(8))}`
+      : few && bw < 44 ? String(Number(b.start.slice(8))) : shortDay(b.start));
+  const values = few && bw >= 40 ? bins.map((b, i) => (b.v > 0 ? `<text class="v" x="${(i * bw + bw / 2).toFixed(1)}" y="${Math.max(12, 6 + ih - Math.max(2, (b.v / max) * ih) - 6).toFixed(1)}" text-anchor="middle">${esc(fmtShort(b.v))}</text>` : '')).join('') : '';
   // each date sits centered under its bar, nudged inward only if it would run past the edge
   const labels = ticks.map((i) => {
     const text = tickLabel(bins[i]);
@@ -1185,7 +1201,7 @@ function activitySummary(el, sum, { showCats, onRange, onCat }) {
         <line x1="0" x2="${W}" y1="${6 + ih}" y2="${6 + ih}" stroke="var(--line)"/>
         ${avgPer > 0 ? `<line class="avg" x1="0" x2="${W}" y1="${avgY.toFixed(1)}" y2="${avgY.toFixed(1)}"/>` : ''}
         ${bars}
-        <g class="as-labels" aria-hidden="true">${labels}</g>
+        <g class="as-labels" aria-hidden="true">${labels}${values}</g>
       </svg>
       <div class="chart-tip" hidden></div>
     </div>
@@ -1746,6 +1762,12 @@ async function renderInvestments() {
           <div class="alloc-key small sec">${inv.positions.map((p, i) => `<span><i style="background:${colorOf(i, p)}"></i>${esc(p.ticker || p.name)} ${Math.round((p.value / total) * 100)}%</span>`).join('')}</div>
         </section>
 
+        <section class="card tint-teal">
+          <div class="card-head"><h2>Value over time</h2><span class="small muted">Since ${esc(inv.since ? shortDay(inv.since) : 'the start')}</span></div>
+          <div class="inv-chart inv-value" id="inv-value"><div class="card-foot small muted">Loading…</div></div>
+          <div class="as-legend small muted" style="padding:0 20px 16px"><span><i class="key-sq" style="background:#3a9c9c"></i>Worth</span><span><i class="avg-key"></i>Money put in</span></div>
+        </section>
+
         <section class="card tint-accent">
           <div class="card-head"><h2>Money added each month</h2><span class="small muted">${fmt(inv.contributed)} in total</span></div>
           <div class="inv-chart" id="inv-chart"></div>
@@ -1776,8 +1798,80 @@ async function renderInvestments() {
   const chartEl = document.getElementById('inv-chart');
   const draw = () => drawInvChart(chartEl, inv.months);
   draw();
-  let lastW = chartEl.clientWidth;
-  window.onresize = () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => { if (chartEl.isConnected && chartEl.clientWidth !== lastW) { lastW = chartEl.clientWidth; draw(); } }, 120); };
+  redrawOnResize(chartEl, draw);
+
+  // value over time loads after the page (it may fetch prices the first time each day)
+  const valueEl = document.getElementById('inv-value');
+  api('/api/investments/history').then(({ points }) => {
+    if (!valueEl.isConnected) return;
+    const drawValue = () => drawValueChart(valueEl, points);
+    drawValue();
+    redrawOnResize(valueEl, drawValue);
+  }).catch(() => { valueEl.innerHTML = '<div class="card-foot small muted">Couldn\'t load the history</div>'; });
+}
+
+/** Keeps a chart drawn at its container's real width: redraws whenever that width changes. */
+function redrawOnResize(el, draw) {
+  let lastW = el.clientWidth;
+  let frame = 0;
+  const ro = new ResizeObserver(() => {
+    if (!el.isConnected) { ro.disconnect(); return; }
+    if (el.clientWidth === lastW || frame) return;
+    frame = requestAnimationFrame(() => { frame = 0; lastW = el.clientWidth; draw(); });
+  });
+  ro.observe(el);
+}
+
+/** Investments: what it was worth each day (line and area) against what had been put in (dashed). */
+function drawValueChart(el, points) {
+  if (points.length < 2) { el.innerHTML = '<div class="card-foot small muted">Not enough history yet</div>'; return; }
+  const W = Math.max(240, el.clientWidth - 40); const H = W < 480 ? 170 : 220;
+  const pad = { t: 10, b: 24, r: 52 };
+  const iw = W - pad.r; const ih = H - pad.t - pad.b;
+  const vals = points.flatMap((p) => [p.value, p.invested]);
+  const max = niceMax(Math.max(...vals, 1) * 1.04);
+  const x = (i) => (i / (points.length - 1)) * iw;
+  const y = (v) => pad.t + (1 - v / max) * ih;
+  const path = (key) => points.map((p, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(p[key]).toFixed(1)}`).join(' ');
+  // put in changes in steps (deposits), so draw it as a staircase
+  const stairs = points.map((p, i) => (i ? `H${x(i).toFixed(1)} V${y(p.invested).toFixed(1)}` : `M0 ${y(p.invested).toFixed(1)}`)).join(' ');
+  let g = '';
+  for (let k = 0; k <= 4; k++) {
+    const v = (max / 4) * k;
+    g += `<line x1="0" x2="${iw}" y1="${y(v).toFixed(1)}" y2="${y(v).toFixed(1)}" stroke="var(--line)"/><text x="${W}" y="${(y(v) + 4).toFixed(1)}" text-anchor="end">${shortMoney(v)}</text>`;
+  }
+  const label = (p) => new Date(`${p.date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+  const ticks = [0, Math.floor((points.length - 1) / 2), points.length - 1];
+  g += ticks.map((i) => { const t = label(points[i]); const half = t.length * 3.3; return `<text x="${Math.min(iw - half, Math.max(half, x(i))).toFixed(1)}" y="${H - 6}" text-anchor="middle">${esc(t)}</text>`; }).join('');
+  g += `<path d="${path('value')} L${iw} ${y(0)} L0 ${y(0)} Z" fill="#3a9c9c" fill-opacity="0.10"/>`;
+  g += `<path d="${stairs}" fill="none" stroke="var(--ink-3)" stroke-width="1.5" stroke-dasharray="4 4"/>`;
+  g += `<path d="${path('value')}" fill="none" stroke="#3a9c9c" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>`;
+  const lastP = points[points.length - 1];
+  g += `<circle cx="${iw}" cy="${y(lastP.value).toFixed(1)}" r="4" fill="var(--card)" stroke="#3a9c9c" stroke-width="2.25"/>`;
+  el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Value over time compared with money put in">${g}
+      <g class="hover" opacity="0"><line class="guide" y1="${pad.t}" y2="${y(0)}" stroke="var(--ink)" stroke-opacity="0.35"/><circle class="dv" r="4.5" fill="#3a9c9c" stroke="var(--card)" stroke-width="2"/></g></svg>
+    <div class="chart-tip" hidden></div>`;
+  const svg = el.querySelector('svg'); const hov = svg.querySelector('.hover'); const tip = el.querySelector('.chart-tip');
+  const show = (clientX) => {
+    const r = svg.getBoundingClientRect();
+    const i = Math.max(0, Math.min(points.length - 1, Math.round(((clientX - r.left) / r.width) * W / iw * (points.length - 1))));
+    const p = points[i]; const hx = x(i);
+    hov.setAttribute('opacity', 1);
+    hov.querySelector('.guide').setAttribute('x1', hx); hov.querySelector('.guide').setAttribute('x2', hx);
+    hov.querySelector('.dv').setAttribute('cx', hx); hov.querySelector('.dv').setAttribute('cy', y(p.value));
+    const gain = p.value - p.invested;
+    tip.innerHTML = `<div class="tip-date">${esc(new Date(`${p.date}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: 'numeric' }))}</div>
+      <div class="tip-row"><i style="background:#3a9c9c"></i><span>Worth</span><b>${fmt(p.value)}</b></div>
+      <div class="tip-row"><i class="dash"></i><span>Put in</span><b>${fmt(p.invested)}</b></div>
+      <div class="tip-row"><span>Gain</span><b class="${gain >= 0 ? 'pos' : 'neg'}">${signed(gain)}</b></div>`;
+    tip.hidden = false;
+    const left = (hx / W) * r.width;
+    tip.style.left = `${Math.max(0, Math.min(r.width - tip.offsetWidth, left - tip.offsetWidth / 2))}px`;
+  };
+  svg.addEventListener('pointermove', (e) => show(e.clientX));
+  svg.addEventListener('pointerdown', (e) => show(e.clientX));
+  svg.addEventListener('pointerleave', () => { hov.setAttribute('opacity', 0); tip.hidden = true; });
+  svg.style.touchAction = 'pan-y';
 }
 
 // One line of investment activity in plain words
