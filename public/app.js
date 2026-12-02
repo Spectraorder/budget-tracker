@@ -49,6 +49,8 @@ const ICONS = {
   filter: '<path d="M3 6h18"/><path d="M7 12h10"/><path d="M10 18h4"/>',
   chevron: '<path d="m6 9 6 6 6-6"/>',
   check: '<path d="M20 6 9 17l-5-5"/>',
+  calendar: '<path d="M8 2v4"/><path d="M16 2v4"/><rect width="18" height="18" x="3" y="4" rx="2"/><path d="M3 10h18"/>',
+  sort: '<path d="m3 16 4 4 4-4"/><path d="M7 20V4"/><path d="m21 8-4-4-4 4"/><path d="M17 4v16"/>',
 };
 const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
 
@@ -92,14 +94,62 @@ const CAT_ICONS = {
   Other: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
 };
 
+// Plaid logos load through this app (same origin) so their pixels can be read
+const logoSrc = (u) => {
+  const m = /^https:\/\/plaid-(merchant|counterparty)-logos\.plaid\.com\/([\w.-]+)$/.exec(u);
+  return m ? `/api/logo/${m[1][0]}/${m[2]}` : u;
+};
+
+// src -> edge color for logos that fill their whole image, '' for ones that need the white tile
+const BLEED = new Map();
+try { for (const [k, v] of Object.entries(JSON.parse(localStorage.getItem('bleed') || '{}'))) BLEED.set(k, v); } catch { /* no storage */ }
+function saveBleed() {
+  try { localStorage.setItem('bleed', JSON.stringify(Object.fromEntries(BLEED))); } catch { /* no storage */ }
+}
+
+// A logo fills its image when all four edges are opaque just inside the rounded corners
+window.logoLoaded = (img) => {
+  const src = img.getAttribute('src');
+  let color = BLEED.get(src);
+  if (color === undefined) {
+    color = '';
+    try {
+      const n = 48;
+      const c = document.createElement('canvas');
+      c.width = c.height = n;
+      const x = c.getContext('2d', { willReadFrequently: true });
+      x.drawImage(img, 0, 0, n, n);
+      const d = x.getImageData(0, 0, n, n).data;
+      const px = (a, b) => { const i = (b * n + a) * 4; return [d[i], d[i + 1], d[i + 2], d[i + 3]]; };
+      const e = 2; const m = n / 2;
+      const edges = [px(m, e), px(m, n - 1 - e), px(e, m), px(n - 1 - e, m), px(5, 5), px(n - 6, 5), px(5, n - 6), px(n - 6, n - 6)];
+      if (edges.every((p) => p[3] > 240)) {
+        const [r, g, b] = edges[0];
+        color = `rgb(${r},${g},${b})`;
+      }
+    } catch { /* cross-origin image: keep the white tile */ }
+    BLEED.set(src, color);
+    saveBleed();
+  }
+  const t = img.parentNode;
+  if (color && t?.classList.contains('logo')) { t.classList.add('bleed'); t.style.setProperty('--bleed', color); }
+};
+
 function tile(t, withDot = true) {
+  // Your own icon image for this merchant (e.g. the app icon), filling the whole tile
+  if (t.icon) {
+    return `<div class="tile full"><img src="${esc(t.icon)}" alt="" loading="lazy" onerror="this.remove()">${withDot && t.category ? `<span class="cat-dot" style="background:${catColor(t.category)}"></span>` : ''}</div>`;
+  }
   // A color you picked for this merchant: white category icon on a solid tile
   if (t.tile_color && /^#[0-9a-f]{6}$/i.test(t.tile_color)) {
     return `<div class="tile solid" style="background:${t.tile_color}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${CAT_ICONS[t.category] || CAT_ICONS.Other}</svg></div>`;
   }
-  // Plaid logos always sit on solid white, so transparent ones never show the page through
+  // Plaid logos sit on solid white so transparent ones never show the page through;
+  // app-icon style logos that fill their image get filled edge to edge instead (see logoLoaded)
   if (t.logo) {
-    return `<div class="tile logo"><img src="${esc(t.logo)}" alt="" loading="lazy" onerror="this.parentNode.classList.remove('logo');this.remove()">${withDot && t.category ? `<span class="cat-dot" style="background:${catColor(t.category)}"></span>` : ''}</div>`;
+    const src = logoSrc(t.logo);
+    const known = BLEED.get(src);
+    return `<div class="tile logo${known ? ' bleed' : ''}"${known ? ` style="--bleed:${known}"` : ''}><img src="${esc(src)}" alt="" loading="lazy" onload="logoLoaded(this)" onerror="this.parentNode.classList.remove('logo');this.remove()">${withDot && t.category ? `<span class="cat-dot" style="background:${catColor(t.category)}"></span>` : ''}</div>`;
   }
   if (t.category) {
     const c = catColor(t.category);
@@ -377,11 +427,27 @@ function ring({ size = 168, stroke = 14, limit = 0, segments = [], pace = null, 
     <g transform="rotate(-90 ${c} ${c})"><circle r="${r}" cx="${c}" cy="${c}" fill="none" stroke="${track}" stroke-width="${stroke}"/>${arcs}${tick}</g></svg>`;
 }
 
-function txRow(t) {
+function txRow(t, { showDate = false } = {}) {
   return `<button class="row" data-id="${esc(t.id)}">${tile(t)}
     <span class="grow"><span class="title ellipsis" style="display:block">${esc(nice(t.merchant || t.name))}${t.pending ? '<span class="tag">pending</span>' : ''}</span>
-      <span class="meta ellipsis" style="display:block">${esc(t.category)} · ${esc(t.account)} ····${esc(t.mask)}</span></span>
+      <span class="meta ellipsis" style="display:block">${showDate ? `${esc(shortDay(t.date))} · ` : ''}${esc(t.category)} · ${esc(t.account)} ····${esc(t.mask)}</span></span>
     <span class="amount ${t.amount < 0 ? 'in' : ''}">${txAmt(t.amount)}</span></button>`;
+}
+
+// What's left in the Living budget, spread over the rest of the month (today included).
+// Bills land on fixed dates, so only Living gets a daily amount.
+function allowance(ov) {
+  const living = ov.buckets.find((b) => b.key === 'Living');
+  if (!ov.isCurrent || !living?.limit) return '';
+  const daysLeft = ov.daysInMonth - ov.dayNum + 1;
+  const left = living.limit - living.spent;
+  if (left <= 0) {
+    return `<div class="allowance over"><div class="label">Daily allowance</div><div class="figure-sm">$0<span>/day</span></div>
+      <div class="meta">Living is ${fmt(-left)} over budget</div></div>`;
+  }
+  return `<div class="allowance"><div class="label">Daily allowance</div>
+    <div class="figure-sm">${fmt(left / daysLeft)}<span>/day</span></div>
+    <div class="meta">${fmt(left)} left in Living · ${daysLeft} day${daysLeft > 1 ? 's' : ''} to go</div></div>`;
 }
 
 async function renderOverview() {
@@ -418,8 +484,11 @@ async function renderOverview() {
     <div class="grid two fade-in">
       <div class="stack">
         <section class="card hero">
-          <div class="label">Spent ${ov.isCurrent ? 'so far' : `in ${monthName(ov.month, { month: 'long' })}`}</div>
-          <div class="figure" data-count="${ov.spent}">${fmt(ov.spent)}</div>
+          <div class="hero-top">
+            <div><div class="label">Spent ${ov.isCurrent ? 'so far' : `in ${monthName(ov.month, { month: 'long' })}`}</div>
+              <div class="figure" data-count="${ov.spent}">${fmt(ov.spent)}</div></div>
+            ${allowance(ov)}
+          </div>
           <div class="compare small">${ov.totalBudget ? `${fmt(ov.totalBudget)} budget · ` : ''}${compare}</div>
           <div class="chart" id="chart"></div>
           <div class="legend"><span><i style="background:var(--accent)"></i>${esc(monthName(ov.month, { month: 'long' }))}</span>
@@ -511,35 +580,77 @@ async function renderRecurring() {
 }
 
 // ================= activity =================
+// ---- Activity filters: date range and sort order ----
+const isoDay = (d) => d.toLocaleDateString('en-CA');
+const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
+const shortDay = (s) => new Date(`${s}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: s.slice(0, 4) === todayStr().slice(0, 4) ? undefined : 'numeric' });
+
+const DATE_PRESETS = [
+  { key: 'all', label: 'All time', range: () => ({}) },
+  { key: '7d', label: 'Last 7 days', range: () => ({ from: daysAgo(6) }) },
+  { key: '30d', label: 'Last 30 days', range: () => ({ from: daysAgo(29) }) },
+  { key: '90d', label: 'Last 90 days', range: () => ({ from: daysAgo(89) }) },
+  { key: 'this-month', label: 'This month', range: () => ({ from: `${todayStr().slice(0, 7)}-01` }) },
+  { key: 'last-month', label: 'Last month', range: () => { const d = new Date(); d.setDate(1); d.setMonth(d.getMonth() - 1); const m = isoDay(d).slice(0, 7); return { from: `${m}-01`, to: `${m}-31` }; } },
+  { key: 'this-year', label: 'This year', range: () => ({ from: `${todayStr().slice(0, 4)}-01-01` }) },
+];
+const SORTS = [
+  { key: 'recent', label: 'Most recent' },
+  { key: 'oldest', label: 'Oldest first' },
+  { key: 'high', label: 'Highest amount' },
+  { key: 'low', label: 'Lowest amount' },
+];
+state.range = { key: 'all', label: 'All time' };
+state.sort = 'recent';
+
+function rangeQuery() {
+  const r = state.range;
+  if (r.key === 'custom' || r.key === 'month') return { from: r.from, to: r.to };
+  return (DATE_PRESETS.find((p) => p.key === r.key) || DATE_PRESETS[0]).range();
+}
+
 async function renderActivity(params) {
   if (params.has('cat')) state.cat = params.get('cat') || '';
-  const month = params.get('month') || '';
+  // Coming from a budget or chart for one month: show just that month
+  const month = params.get('month');
+  if (month) state.range = { key: 'month', from: `${month}-01`, to: `${month}-31`, label: monthName(month) };
   const merchant = params.get('merchant');
   renderNav('activity');
   const { categories } = await api('/api/budgets');
   const all = [...categories, 'Income', 'Transfer'];
+  const sortLabel = SORTS.find((s) => s.key === state.sort)?.label || 'Most recent';
+  const dateSet = state.range.key !== 'all';
 
   $app.innerHTML = `
-    ${merchant ? pageHead(nice(merchant), { back: ['Activity', '#/activity'] }) : pageHead('Activity', { sub: month && state.cat ? `${esc(state.cat)} in ${esc(monthName(month))}` : '' })}
-    ${merchant ? '' : `<div class="filters">
-      <label class="search">${icon('search')}<input id="q" type="search" placeholder="Search" value="${esc(state.q)}" aria-label="Search merchants"></label>
-      <button type="button" class="filter-btn ${state.cat ? 'is-set' : ''}" id="catbtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Category: ${esc(state.cat || 'All categories')}">
-        ${state.cat ? dot(state.cat) : icon('filter', 'lead')}<span class="ellipsis">${esc(state.cat || 'All categories')}</span>${icon('chevron', 'chev')}</button>
-    </div>`}
+    ${merchant ? pageHead(nice(merchant), { back: ['Activity', '#/activity'] }) : pageHead('Activity')}
+    <div class="filters">
+      ${merchant ? '' : `<label class="search">${icon('search')}<input id="q" type="search" placeholder="Search" value="${esc(state.q)}" aria-label="Search merchants"></label>`}
+      <div class="filter-row">
+        ${merchant ? '' : `<button type="button" class="filter-btn ${state.cat ? 'is-set' : ''}" id="catbtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Category: ${esc(state.cat || 'All categories')}">
+          ${state.cat ? dot(state.cat) : icon('filter', 'lead')}<span class="ellipsis">${esc(state.cat || 'All categories')}</span>${icon('chevron', 'chev')}</button>`}
+        <button type="button" class="filter-btn ${dateSet ? 'is-set' : ''}" id="datebtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Dates: ${esc(state.range.label)}">
+          ${icon('calendar', 'lead')}<span class="ellipsis">${esc(state.range.label)}</span>${icon('chevron', 'chev')}</button>
+        <button type="button" class="filter-btn ${state.sort !== 'recent' ? 'is-set' : ''}" id="sortbtn" aria-haspopup="listbox" aria-expanded="false" aria-label="Sort: ${esc(sortLabel)}">
+          ${icon('sort', 'lead')}<span class="ellipsis">${esc(sortLabel)}</span>${icon('chevron', 'chev')}</button>
+      </div>
+    </div>
     <div id="list" class="fade-in"></div><div id="more" style="margin-top:16px"></div>`;
 
+  const byDate = state.sort === 'recent' || state.sort === 'oldest';
   let offset = 0;
   let rowsById = {};
   let lastDate = '';
   const load = async (reset) => {
     const list = document.getElementById('list');
     if (reset) { offset = 0; rowsById = {}; lastDate = ''; list.innerHTML = ''; }
-    const qs = new URLSearchParams({ limit: 60, offset });
+    const qs = new URLSearchParams({ limit: 60, offset, sort: state.sort });
+    const { from, to } = rangeQuery();
+    if (from) qs.set('from', from);
+    if (to) qs.set('to', to);
     if (merchant) qs.set('merchant', merchant);
     else {
       if (state.cat) qs.set('category', state.cat);
       if (state.q) qs.set('q', state.q);
-      if (state.cat && month) qs.set('month', month);
     }
     const { rows, hasMore } = await api(`/api/transactions?${qs}`);
     offset += rows.length;
@@ -549,40 +660,80 @@ async function renderActivity(params) {
     const flush = () => { if (group.length) html += `<section class="card"><div class="rows">${group.join('')}</div></section>`; group = []; };
     for (const t of rows) {
       rowsById[t.id] = t;
-      if (t.date !== lastDate) { flush(); html += `<div class="date-label">${esc(dayLabel(t.date))}</div>`; lastDate = t.date; }
-      group.push(txRow(t));
+      // Sorted by date: rows grouped under day labels. Sorted by amount: one list, date shown on each row
+      if (byDate && t.date !== lastDate) { flush(); html += `<div class="date-label">${esc(dayLabel(t.date))}</div>`; lastDate = t.date; }
+      group.push(txRow(t, { showDate: !byDate }));
     }
     flush();
+    if (!byDate && html && !reset) html = html.replace('<section class="card">', '<section class="card" style="margin-top:12px">');
     list.insertAdjacentHTML('beforeend', html);
     document.getElementById('more').innerHTML = hasMore ? '<button class="btn secondary full" id="loadmore">Load more</button>' : '';
     if (hasMore) document.getElementById('loadmore').onclick = () => load(false);
   };
 
+  const rerender = () => { location.hash = merchant ? `#/activity?merchant=${encodeURIComponent(merchant)}` : '#/activity'; renderActivity(new URLSearchParams(merchant ? { merchant } : {})); };
   document.getElementById('list').onclick = (e) => {
     const b = e.target.closest('[data-id]');
     if (b) editTx(rowsById[b.dataset.id], all, () => load(true));
   };
   if (!merchant) {
-    document.getElementById('catbtn').onclick = (e) => openCategoryMenu(e.currentTarget, categories, (value) => {
-      state.cat = value; location.hash = '#/activity'; renderActivity(new URLSearchParams());
+    document.getElementById('catbtn').onclick = (e) => openMenu(e.currentTarget, {
+      title: 'Filter by category', selected: state.cat,
+      options: [{ value: '', label: 'All categories', lead: icon('filter', 'lead') }, 'sep',
+        ...categories.map((c) => ({ value: c, label: c, lead: dot(c) })), 'sep',
+        { value: 'Income', label: 'Income', lead: dot('Income') }, { value: 'Transfer', label: 'Transfer', lead: dot('Transfer') }],
+      onPick: (v) => { state.cat = v; rerender(); },
     });
     let timer;
     document.getElementById('q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { state.q = e.target.value.trim(); load(true); }, 250); };
   }
+  document.getElementById('datebtn').onclick = (e) => openMenu(e.currentTarget, {
+    title: 'Dates', selected: state.range.key,
+    options: [...DATE_PRESETS.map((p) => ({ value: p.key, label: p.label })), 'sep',
+      ...(state.range.key === 'month' ? [{ value: 'month', label: state.range.label }] : []),
+      { value: 'custom', label: state.range.key === 'custom' ? state.range.label : 'Custom range…' }],
+    onPick: (v) => {
+      if (v === 'month') return;
+      if (v === 'custom') return pickRange((r) => { state.range = r; rerender(); });
+      state.range = { key: v, label: DATE_PRESETS.find((p) => p.key === v).label };
+      rerender();
+    },
+  });
+  document.getElementById('sortbtn').onclick = (e) => openMenu(e.currentTarget, {
+    title: 'Sort', selected: state.sort,
+    options: SORTS.map((s) => ({ value: s.key, label: s.label })),
+    onPick: (v) => { state.sort = v; rerender(); },
+  });
   await load(true);
 }
 
-/** Category filter: a menu under the button on desktop, a bottom sheet on iPhone. */
-function openCategoryMenu(btn, spendCats, onPick) {
-  const option = (value, label, d) => `<button type="button" role="option" data-v="${esc(value)}" aria-selected="${state.cat === value}">
-      ${d}<span class="grow ellipsis">${esc(label)}</span>${state.cat === value ? icon('check', 'tick') : ''}</button>`;
-  const list = `<div class="menu-list" role="listbox" aria-label="Category">
-      ${option('', 'All categories', icon('filter', 'lead'))}
-      <div class="menu-sep" role="separator"></div>
-      ${spendCats.map((c) => option(c, c, dot(c))).join('')}
-      <div class="menu-sep" role="separator"></div>
-      ${option('Income', 'Income', dot('Income'))}${option('Transfer', 'Transfer', dot('Transfer'))}
-    </div>`;
+/** Custom date range: two date fields in a sheet. */
+function pickRange(onApply) {
+  const cur = state.range.key === 'custom' ? state.range : { from: daysAgo(29), to: todayStr() };
+  const s = openSheet(`
+    <div class="sheet-head"><div class="grow"><div class="title">Custom range</div></div></div>
+    <div class="range-fields">
+      <label><span class="sheet-label">From</span><input type="date" id="rfrom" value="${esc(cur.from)}" max="${todayStr()}"></label>
+      <label><span class="sheet-label">To</span><input type="date" id="rto" value="${esc(cur.to || todayStr())}" max="${todayStr()}"></label>
+    </div>
+    <div style="display:flex;gap:8px;margin-top:20px"><button class="btn secondary" id="cancel" style="flex:1">Cancel</button><button class="btn" id="apply" style="flex:2">Show</button></div>`);
+  s.querySelector('#cancel').onclick = () => closeSheet();
+  s.querySelector('#apply').onclick = () => {
+    let from = s.querySelector('#rfrom').value;
+    let to = s.querySelector('#rto').value;
+    if (!from || !to) return toast('Pick both dates');
+    if (from > to) [from, to] = [to, from];
+    closeSheet();
+    onApply({ key: 'custom', from, to, label: from === to ? shortDay(from) : `${shortDay(from)} – ${shortDay(to)}` });
+  };
+}
+
+/** A pick-one menu: a popover under the button on desktop, a bottom sheet on iPhone. */
+function openMenu(btn, { title, options, selected, onPick }) {
+  const option = (o) => (o === 'sep' ? '<div class="menu-sep" role="separator"></div>'
+    : `<button type="button" role="option" data-v="${esc(o.value)}" aria-selected="${selected === o.value}">
+      ${o.lead || ''}<span class="grow ellipsis">${esc(o.label)}</span>${selected === o.value ? icon('check', 'tick') : ''}</button>`);
+  const list = `<div class="menu-list" role="listbox" aria-label="${esc(title)}">${options.map(option).join('')}</div>`;
 
   const wire = (root, close) => {
     const opts = [...root.querySelectorAll('[role="option"]')];
@@ -599,19 +750,29 @@ function openCategoryMenu(btn, spendCats, onPick) {
 
   // iPhone and narrow screens: bottom sheet with large rows
   if (window.matchMedia('(max-width: 899px)').matches) {
-    const s = openSheet(`<div class="sheet-head"><div class="grow"><div class="title">Filter by category</div></div></div>${list}`);
+    const s = openSheet(`<div class="sheet-head"><div class="grow"><div class="title">${esc(title)}</div></div></div>${list}`);
     s.querySelector('.menu-list').classList.add('touch');
     wire(s, () => closeSheet(true));
     return;
   }
 
-  // Desktop: popover under the button
+  // Desktop: popover under the button that opened it
   const existing = document.querySelector('.menu');
-  if (existing) { existing.remove(); btn.setAttribute('aria-expanded', 'false'); return; }
+  if (existing) {
+    const same = existing.dataset.for === btn.id;
+    existing.close?.();
+    if (same) return;
+  }
+  const host = btn.closest('.filters');
   const menu = document.createElement('div');
   menu.className = 'menu';
+  menu.dataset.for = btn.id;
   menu.innerHTML = list;
-  btn.parentNode.append(menu);
+  host.append(menu);
+  // Line the menu up with the button's right edge
+  const hb = host.getBoundingClientRect();
+  const bb = btn.getBoundingClientRect();
+  menu.style.right = `${Math.max(0, hb.right - bb.right)}px`;
   btn.setAttribute('aria-expanded', 'true');
   const close = () => {
     menu.remove(); btn.setAttribute('aria-expanded', 'false');
@@ -619,6 +780,7 @@ function openCategoryMenu(btn, spendCats, onPick) {
   };
   const outside = (e) => { if (!menu.contains(e.target) && !btn.contains(e.target)) close(); };
   const onEsc = (e) => { if (e.key === 'Escape') { close(); btn.focus(); } };
+  menu.close = close;
   document.addEventListener('pointerdown', outside, true);
   document.addEventListener('keydown', onEsc);
   wire(menu, close);
@@ -652,28 +814,45 @@ function editTx(t, cats, done) {
         ${t.has_logo ? `<button type="button" class="swatch auto" data-icon="logo">Logo</button>` : ''}
         <button type="button" class="swatch auto" data-icon="auto">Default</button>
         ${TILE_COLORS.map(([hex, label]) => `<button type="button" class="swatch" data-icon="${hex}" style="background:${hex}" aria-label="${label}">${t.category && CAT_ICONS[t.category] ? `<svg class="i" viewBox="0 0 24 24" aria-hidden="true" style="width:16px;height:16px">${CAT_ICONS[t.category]}</svg>` : ''}</button>`).join('')}
-      </div><div style="height:20px"></div>` : ''}
+        <button type="button" class="swatch auto" data-icon="image">Image</button>
+      </div>
+      <input type="url" id="icon-url" class="icon-url" placeholder="Image link, https://…" value="${esc(t.icon || '')}" ${t.icon ? '' : 'hidden'} autocomplete="off" spellcheck="false">
+      <div style="height:20px"></div>` : ''}
     <div style="display:flex;gap:8px"><button class="btn secondary" id="cancel" style="flex:1">Cancel</button><button class="btn" id="save" style="flex:2">Save</button></div>`);
   s.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => {
     chosen = b.dataset.c; s.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x === b));
   }));
-  // Icon choice: 'logo' (Plaid's logo), 'auto' (category icon) or a tile color
-  const startIcon = t.tile_color || (t.logo_hidden || !t.has_logo ? 'auto' : 'logo');
+  // Icon choice: 'logo' (Plaid's logo), 'auto' (category icon), a tile color, or 'image' (your own image link)
+  const startIcon = t.icon ? 'image' : t.tile_color || (t.logo_hidden || !t.has_logo ? 'auto' : 'logo');
   let iconChoice = startIcon;
+  const urlInput = s.querySelector('#icon-url');
+  const imageUrl = () => (urlInput?.value || '').trim();
   const preview = () => {
-    const look = iconChoice === 'logo' ? { ...t, tile_color: null }
-      : iconChoice === 'auto' ? { ...t, logo: null, tile_color: null }
-        : { ...t, logo: null, tile_color: iconChoice };
+    const base = { ...t, icon: null };
+    const look = iconChoice === 'logo' ? { ...base, tile_color: null }
+      : iconChoice === 'auto' ? { ...base, logo: null, tile_color: null }
+        : iconChoice === 'image' ? { ...base, icon: /^https:\/\//.test(imageUrl()) ? imageUrl() : null, logo: null, tile_color: null }
+          : { ...base, logo: null, tile_color: iconChoice };
     s.querySelector('.sheet-head .tile').outerHTML = tile({ ...look, category: chosen }, false);
     s.querySelectorAll('[data-icon]').forEach((x) => x.setAttribute('aria-pressed', String(x.dataset.icon === iconChoice)));
+    if (urlInput) urlInput.hidden = iconChoice !== 'image';
   };
-  s.querySelectorAll('[data-icon]').forEach((b) => (b.onclick = () => { iconChoice = b.dataset.icon; preview(); }));
+  s.querySelectorAll('[data-icon]').forEach((b) => (b.onclick = () => {
+    iconChoice = b.dataset.icon; preview();
+    if (iconChoice === 'image') urlInput.focus();
+  }));
+  if (urlInput) urlInput.oninput = preview;
   if (t.merchant) preview();
   s.querySelector('#cancel').onclick = closeSheet;
   s.querySelector('#save').onclick = async () => {
     try {
-      if (t.merchant && iconChoice !== startIcon) {
-        await api('/api/merchant-logo', { method: 'PUT', body: { merchant: t.merchant, hide: iconChoice !== 'logo', color: iconChoice.startsWith('#') ? iconChoice : null } });
+      if (iconChoice === 'image' && !/^https:\/\//.test(imageUrl())) throw new Error('Paste an image link that starts with https://');
+      if (t.merchant && (iconChoice !== startIcon || (iconChoice === 'image' && imageUrl() !== t.icon))) {
+        await api('/api/merchant-logo', { method: 'PUT', body: {
+          merchant: t.merchant, hide: iconChoice !== 'logo',
+          color: iconChoice.startsWith('#') ? iconChoice : null,
+          image: iconChoice === 'image' ? imageUrl() : null,
+        } });
       }
       const r = await api(`/api/transactions/${encodeURIComponent(t.id)}`, { method: 'PATCH', body: { category: chosen, applyToMerchant: s.querySelector('#always').checked } });
       closeSheet(); toast(r.updated > 1 ? `Updated ${r.updated} transactions` : 'Saved'); done();

@@ -25,11 +25,21 @@ route('GET', '/api/overview', (env, req, url) => overview(env, url.searchParams.
 route('GET', '/api/recurring', (env) => recurring(env));
 
 // ---------- Transactions ----------
+const TX_SORTS = {
+  recent: 't.date DESC, t.created_at DESC',
+  oldest: 't.date ASC, t.created_at ASC',
+  high: 't.amount DESC, t.date DESC', // biggest charges first
+  low: 'CASE WHEN t.amount > 0 THEN 0 ELSE 1 END, t.amount ASC, t.date DESC', // smallest charges first, money in last
+};
+const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+
 route('GET', '/api/transactions', async (env, req, url) => {
   const p = url.searchParams;
   const where = ['1=1'];
   const args = [];
   if (p.get('month')) { where.push('t.date >= ? AND t.date <= ?'); args.push(`${p.get('month')}-01`, `${p.get('month')}-31`); }
+  if (isDate(p.get('from'))) { where.push('t.date >= ?'); args.push(p.get('from')); }
+  if (isDate(p.get('to'))) { where.push('t.date <= ?'); args.push(p.get('to')); }
   if (p.get('category')) { where.push('t.category = ?'); args.push(p.get('category')); }
   if (p.get('account')) { where.push('t.account_id = ?'); args.push(p.get('account')); }
   if (p.get('merchant')) { where.push('LOWER(t.merchant) = LOWER(?)'); args.push(p.get('merchant')); }
@@ -37,11 +47,11 @@ route('GET', '/api/transactions', async (env, req, url) => {
   const limit = Math.min(Number(p.get('limit')) || 100, 500);
   const offset = Number(p.get('offset')) || 0;
   const rows = await all(env.DB,
-    `SELECT t.id, t.date, t.name, t.merchant, t.amount, t.category, t.pending, ${LOGO_SQL} AS logo, p.tile_color AS tile_color, t.user_category,
+    `SELECT t.id, t.date, t.name, t.merchant, t.amount, t.category, t.pending, ${LOGO_SQL} AS logo, p.tile_color AS tile_color, p.icon_url AS icon, t.user_category,
             t.logo IS NOT NULL AS has_logo, COALESCE(p.hide_logo, 0) AS logo_hidden,
             a.name AS account, a.mask, a.type AS account_type
      FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
-     WHERE ${where.join(' AND ')} AND a.hidden=0 ORDER BY t.date DESC, t.created_at DESC LIMIT ? OFFSET ?`,
+     WHERE ${where.join(' AND ')} AND a.hidden=0 ORDER BY ${TX_SORTS[p.get('sort')] || TX_SORTS.recent} LIMIT ? OFFSET ?`,
     ...args, limit + 1, offset);
   return { rows: rows.slice(0, limit), hasMore: rows.length > limit };
 });
@@ -62,15 +72,22 @@ route('PATCH', '/api/transactions/:id', async (env, req, url, params) => {
   return { ok: true, updated };
 });
 
-// Show or hide Plaid's logo for a merchant; when hidden, the category icon is shown on tile_color
+// A merchant's icon: Plaid's logo, the category icon on tile_color, or your own image link (icon_url)
 route('PUT', '/api/merchant-logo', async (env, req) => {
-  const { merchant, hide, color } = await req.json();
+  const { merchant, hide, color, image } = await req.json();
   if (!merchant) return json({ error: 'merchant is required' }, 400);
   const tile = typeof color === 'string' && /^#[0-9a-f]{6}$/i.test(color) ? color : null;
+  let icon = null;
+  if (image != null && image !== '') {
+    let u;
+    try { u = new URL(image); } catch { /* invalid */ }
+    if (!u || u.protocol !== 'https:' || image.length > 500) return json({ error: 'Image link must start with https://' }, 400);
+    icon = u.href;
+  }
   await env.DB.prepare(
-    `INSERT INTO merchant_prefs (merchant, hide_logo, tile_color) VALUES (?, ?, ?)
-     ON CONFLICT(merchant) DO UPDATE SET hide_logo=excluded.hide_logo, tile_color=excluded.tile_color`,
-  ).bind(merchant, hide ? 1 : 0, hide ? tile : null).run();
+    `INSERT INTO merchant_prefs (merchant, hide_logo, tile_color, icon_url) VALUES (?, ?, ?, ?)
+     ON CONFLICT(merchant) DO UPDATE SET hide_logo=excluded.hide_logo, tile_color=excluded.tile_color, icon_url=excluded.icon_url`,
+  ).bind(merchant, hide ? 1 : 0, hide && !icon ? tile : null, icon).run();
   return { ok: true };
 });
 
@@ -203,6 +220,20 @@ route('POST', '/api/send-summary', async (env, req) => {
   return sendSummary(env, kind);
 });
 
+// Plaid's public logos, served from this app so the page can read their pixels
+// (to tell full-bleed app icons from logos that need a white tile). Only these public hosts,
+// so no password is needed (images can't send one).
+const LOGO_HOSTS = { m: 'plaid-merchant-logos.plaid.com', c: 'plaid-counterparty-logos.plaid.com' };
+async function merchantLogo(url, req) {
+  const m = url.pathname.match(/^\/api\/logo\/([mc])\/([\w.-]+\.(?:png|jpg|jpeg|webp))$/i);
+  if (req.method !== 'GET' || !m) return json({ error: 'Not found' }, 404);
+  const upstream = await fetch(`https://${LOGO_HOSTS[m[1]]}/${m[2]}`, { cf: { cacheEverything: true, cacheTtl: 604800 } });
+  if (!upstream.ok) return new Response(null, { status: upstream.status === 404 ? 404 : 502 });
+  return new Response(upstream.body, {
+    headers: { 'content-type': upstream.headers.get('content-type') || 'image/png', 'cache-control': 'public, max-age=604800' },
+  });
+}
+
 // ---------- Entry points ----------
 export default {
   async fetch(req, env) {
@@ -211,6 +242,7 @@ export default {
     await ensureSchema(env.DB);
 
     if (url.pathname === '/api/ping') return json({ ok: true, plaidEnv: env.PLAID_ENV });
+    if (url.pathname.startsWith('/api/logo/')) return merchantLogo(url, req);
     if (!(await authorized(req, env))) return json({ error: 'Wrong password' }, 401);
 
     for (const r of routes) {

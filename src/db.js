@@ -18,17 +18,22 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMENT, pattern TEXT UNIQUE, category TEXT)`,
   `CREATE TABLE IF NOT EXISTS alerts_sent (key TEXT PRIMARY KEY, sent_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
-  // Per-merchant display choices, e.g. use the category icon instead of Plaid's logo
-  // Per-merchant display choices: use the category icon instead of Plaid's logo, on a chosen tile color
+  // Per-merchant display choices: Plaid's logo, the category icon on a chosen tile color, or your own icon image
   `CREATE TABLE IF NOT EXISTS merchant_prefs (merchant TEXT PRIMARY KEY COLLATE NOCASE, hide_logo INTEGER DEFAULT 0, tile_color TEXT)`,
 ];
 // Columns added after a table first shipped
-const MIGRATIONS = ['ALTER TABLE merchant_prefs ADD COLUMN tile_color TEXT'];
+const MIGRATIONS = [
+  'ALTER TABLE merchant_prefs ADD COLUMN tile_color TEXT',
+  'ALTER TABLE merchant_prefs ADD COLUMN icon_url TEXT', // your own icon image for a merchant
+];
 
 // Logo to show for a transaction row aliased t, honoring merchant_prefs (join aliased p)
 export const LOGO_SQL = `CASE WHEN p.hide_logo=1 THEN NULL ELSE t.logo END`;
 export const TILE_SQL = `p.tile_color`;
 export const PREFS_JOIN = `LEFT JOIN merchant_prefs p ON p.merchant = t.merchant`;
+
+// Monthly budgets a new install starts with
+export const DEFAULT_BUDGETS = { 'bucket:Bills': 1500, 'bucket:Living': 1000 };
 
 let ready = false;
 export async function ensureSchema(db) {
@@ -36,6 +41,12 @@ export async function ensureSchema(db) {
   await db.batch(SCHEMA.map((s) => db.prepare(s)));
   for (const m of MIGRATIONS) {
     try { await db.prepare(m).run(); } catch { /* already applied */ }
+  }
+  // Starting budgets, set once; after that only what you save on the Budgets page counts
+  const seeded = await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('budgetsSeeded', '1')").run();
+  if (seeded.meta.changes) {
+    await db.batch(Object.entries(DEFAULT_BUDGETS).map(([k, v]) =>
+      db.prepare('INSERT OR IGNORE INTO budgets (category, monthly_limit) VALUES (?, ?)').bind(k, v)));
   }
   ready = true;
 }
