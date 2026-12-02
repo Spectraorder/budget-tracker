@@ -55,7 +55,7 @@ export async function overview(env, month) {
     spendByCategory(db, `${prev}-01`, `${prev}-${String(Math.min(dayNum, daysInMonth(prev))).padStart(2, '0')}`),
     dailySpend(db, month),
     dailySpend(db, prev),
-    all(db, `SELECT t.merchant, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n, MAX(t.logo) AS logo
+    all(db, `SELECT t.merchant, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n, MAX(t.logo) AS logo, MAX(t.category) AS category
              FROM transactions t JOIN accounts a ON a.account_id=t.account_id
              WHERE ${SPEND_WHERE} AND t.date >= ? AND t.date <= ?
              GROUP BY t.merchant ORDER BY spent DESC LIMIT 5`, ...NON_SPEND, `${month}-01`, `${month}-31`),

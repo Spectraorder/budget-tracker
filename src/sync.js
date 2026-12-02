@@ -30,13 +30,24 @@ async function saveHoldings(env, item) {
   await batchChunks(db, stmts);
 }
 
+// Raw bank text like "ACME CORP DES:EDI PYMNTS ID:XXXXX000000 INDN:..." -> "ACME CORP"
+export function cleanName(s = '') {
+  return s
+    .replace(/\s+(DES|ID|INDN|CO ID|CONF#|PPD|CCD|WEB)\s*[:#].*$/i, '')
+    .replace(/\s+(Conf#|Confirmation#).*$/i, '')
+    .replace(/\s{2,}/g, ' ')
+    .trim() || s;
+}
+
 function txRow(t, itemId, rules, stamp) {
-  const merchant = t.merchant_name || (t.counterparties && t.counterparties[0] && t.counterparties[0].name) || t.name;
+  const cp = (t.counterparties || []).find((c) => c.type === 'merchant') || (t.counterparties || [])[0] || {};
+  const merchant = t.merchant_name || cp.name || cleanName(t.name);
+  const logo = t.logo_url || cp.logo_url || null;
   const pfc = t.personal_finance_category || {};
   return [
     t.transaction_id, t.account_id, itemId, t.date, t.name, merchant, t.amount,
     categorize({ ...t, merchant }, rules), pfc.primary || null, pfc.detailed || null, t.pending ? 1 : 0,
-    t.pending_transaction_id || null, t.logo_url || null, stamp,
+    t.pending_transaction_id || null, logo, stamp,
   ];
 }
 

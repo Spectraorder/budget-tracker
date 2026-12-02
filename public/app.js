@@ -1,12 +1,23 @@
-// ---------- helpers ----------
+// ================= helpers =================
 const $app = document.getElementById('app');
 const esc = (s) => String(s ?? '').replace(/[&<>"']/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
-const fmt = (n, cents = true) => (n < 0 ? '−' : '') + '$' + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: cents ? 2 : 0, maximumFractionDigits: cents ? 2 : 0 });
-const monthName = (m) => new Date(`${m}-15T12:00:00`).toLocaleDateString('en-US', { month: 'long', year: 'numeric' });
-const shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); const d = new Date(Date.UTC(y, mo - 1 + n, 1)); return d.toISOString().slice(0, 7); };
+
+// One money format everywhere: $1,234.56
+const fmt = (n) => (n < 0 ? '−' : '') + '$' + Math.abs(n || 0).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+// Transactions: money in is "+$7.90", money out "$7.90"
+const txAmt = (n) => (n < 0 ? '+' : '') + fmt(Math.abs(n));
+const shortMoney = (n) => (n >= 1000 ? `$${(n / 1000).toFixed(n % 1000 === 0 ? 0 : 1)}k` : `$${Math.round(n)}`);
+
+// Bank text often arrives in capitals: "JANE DOE ON 12/02" -> "Jane Doe On 12/02"
+const nice = (s) => (s && s === s.toUpperCase() && /[A-Z]{3}/.test(s) ? s.toLowerCase().replace(/(^|[\s/&(-])([a-z])/g, (m, a, b) => a + b.toUpperCase()) : s || '');
+
+const todayStr = () => new Date().toLocaleDateString('en-CA');
+const monthName = (m, opts = { month: 'long', year: 'numeric' }) => new Date(`${m}-15T12:00:00`).toLocaleDateString('en-US', opts);
+const shortDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+const shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo - 1 + n, 1)).toISOString().slice(0, 7); };
 const dayLabel = (d) => {
-  const today = new Date(); const t = today.toLocaleDateString('en-CA');
-  const y = new Date(today - 864e5).toLocaleDateString('en-CA');
+  const t = todayStr();
+  const y = new Date(Date.now() - 864e5).toLocaleDateString('en-CA');
   if (d === t) return 'Today';
   if (d === y) return 'Yesterday';
   return new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
@@ -20,6 +31,68 @@ const store = {
   get: (k) => { try { return localStorage.getItem(k); } catch { return null; } },
   set: (k, v) => { try { v == null ? localStorage.removeItem(k) : localStorage.setItem(k, v); } catch { /* private mode */ } },
 };
+
+// lucide icons, 1.5 stroke
+const ICONS = {
+  overview: '<rect width="7" height="9" x="3" y="3" rx="1"/><rect width="7" height="5" x="14" y="3" rx="1"/><rect width="7" height="9" x="14" y="12" rx="1"/><rect width="7" height="5" x="3" y="16" rx="1"/>',
+  activity: '<path d="M4 2v20l2-1 2 1 2-1 2 1 2-1 2 1 2-1 2 1V2l-2 1-2-1-2 1-2-1-2 1-2-1-2 1Z"/><path d="M8 8h8"/><path d="M8 12h8"/><path d="M8 16h5"/>',
+  budgets: '<circle cx="12" cy="12" r="10"/><circle cx="12" cy="12" r="6"/><circle cx="12" cy="12" r="2"/>',
+  recurring: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  accounts: '<rect width="20" height="14" x="2" y="5" rx="2"/><path d="M2 10h20"/>',
+  settings: '<path d="M20 7h-9"/><path d="M14 17H5"/><circle cx="17" cy="17" r="3"/><circle cx="7" cy="7" r="3"/>',
+  left: '<path d="m15 18-6-6 6-6"/>',
+  right: '<path d="m9 18 6-6-6-6"/>',
+  search: '<circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/>',
+  sync: '<path d="M3 12a9 9 0 0 1 9-9 9.75 9.75 0 0 1 6.74 2.74L21 8"/><path d="M21 3v5h-5"/><path d="M21 12a9 9 0 0 1-9 9 9.75 9.75 0 0 1-6.74-2.74L3 16"/><path d="M8 16H3v5"/>',
+  alert: '<circle cx="12" cy="12" r="10"/><path d="M12 8v4"/><path d="M12 16h.01"/>',
+  plus: '<path d="M5 12h14"/><path d="M12 5v14"/>',
+};
+const icon = (name, cls = '') => `<svg class="i ${cls}" viewBox="0 0 24 24" aria-hidden="true">${ICONS[name]}</svg>`;
+
+// Each category gets one quiet color, used only as a small dot
+const CAT_COLORS = {
+  Dining: '#d38a3a', Groceries: '#6b9e5e', Shopping: '#c0628f', Transport: '#4f8fbf', Travel: '#3a9c9c',
+  Entertainment: '#8c74c9', Subscriptions: '#6d7fd4', 'Bills & Utilities': '#b8962f', Housing: '#94735a',
+  Health: '#d0645d', 'Personal Care': '#c486b3', Education: '#5f927a', Services: '#7f8791', Home: '#a6805e',
+  'Gifts & Charity': '#cf8080', Loans: '#7c7c8c', Fees: '#b25a5a', Other: '#8d8d8d', Income: '#3fa877', Transfer: '#a2a6ad',
+};
+const catColor = (c) => CAT_COLORS[c] || '#8d8d8d';
+const dot = (c) => `<span class="dot" style="background:${catColor(c)}"></span>`;
+
+// lucide icons per category, used when Plaid has no merchant logo
+const CAT_ICONS = {
+  Dining: '<path d="M3 2v7c0 1.1.9 2 2 2h4a2 2 0 0 0 2-2V2"/><path d="M7 2v20"/><path d="M21 15V2a5 5 0 0 0-5 5v6c0 1.1.9 2 2 2h3Zm0 0v7"/>',
+  Groceries: '<path d="m15 11-1 9"/><path d="m19 11-4-7"/><path d="M2 11h20"/><path d="m3.5 11 1.6 7.4a2 2 0 0 0 2 1.6h9.8a2 2 0 0 0 2-1.6l1.7-7.4"/><path d="M4.5 15.5h15"/><path d="m5 11 4-7"/><path d="m9 11 1 9"/>',
+  Shopping: '<path d="M6 2 3 6v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6l-3-4Z"/><path d="M3 6h18"/><path d="M16 10a4 4 0 0 1-8 0"/>',
+  Transport: '<path d="M19 17h2c.6 0 1-.4 1-1v-3c0-.9-.7-1.7-1.5-1.9C18.7 10.6 16 10 16 10s-1.3-1.4-2.2-2.3c-.5-.4-1.1-.7-1.8-.7H5c-.6 0-1.1.4-1.4.9l-1.4 2.9A3.7 3.7 0 0 0 2 12v4c0 .6.4 1 1 1h2"/><circle cx="7" cy="17" r="2"/><path d="M9 17h6"/><circle cx="17" cy="17" r="2"/>',
+  Travel: '<path d="M17.8 19.2 16 11l3.5-3.5C21 6 21.5 4 21 3c-1-.5-3 0-4.5 1.5L13 8 4.8 6.2c-.5-.1-.9.1-1.1.5l-.3.5c-.2.5-.1 1 .3 1.3L9 12l-2 3H4l-1 1 3 2 2 3 1-1v-3l3-2 3.5 5.3c.3.4.8.5 1.3.3l.5-.2c.4-.3.6-.7.5-1.2z"/>',
+  Entertainment: '<path d="M2 9a3 3 0 0 1 0 6v2a2 2 0 0 0 2 2h16a2 2 0 0 0 2-2v-2a3 3 0 0 1 0-6V7a2 2 0 0 0-2-2H4a2 2 0 0 0-2 2Z"/><path d="M13 5v2"/><path d="M13 17v2"/><path d="M13 11v2"/>',
+  Subscriptions: '<path d="m17 2 4 4-4 4"/><path d="M3 11v-1a4 4 0 0 1 4-4h14"/><path d="m7 22-4-4 4-4"/><path d="M21 13v1a4 4 0 0 1-4 4H3"/>',
+  'Bills & Utilities': '<path d="M4 14a1 1 0 0 1-.78-1.63l9.9-10.2a.5.5 0 0 1 .86.46l-1.92 6.02A1 1 0 0 0 13 10h7a1 1 0 0 1 .78 1.63l-9.9 10.2a.5.5 0 0 1-.86-.46l1.92-6.02A1 1 0 0 0 11 14z"/>',
+  Housing: '<path d="M15 21v-8a1 1 0 0 0-1-1h-4a1 1 0 0 0-1 1v8"/><path d="M3 10a2 2 0 0 1 .709-1.528l7-5.999a2 2 0 0 1 2.582 0l7 5.999A2 2 0 0 1 21 10v9a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>',
+  Home: '<path d="M14.7 6.3a1 1 0 0 0 0 1.4l1.6 1.6a1 1 0 0 0 1.4 0l3.77-3.77a6 6 0 0 1-7.94 7.94l-6.91 6.91a2.12 2.12 0 0 1-3-3l6.91-6.91a6 6 0 0 1 7.94-7.94l-3.76 3.76z"/>',
+  Health: '<path d="M19 14c1.49-1.46 3-3.21 3-5.5A5.5 5.5 0 0 0 16.5 3c-1.76 0-3 .5-4.5 2-1.5-1.5-2.74-2-4.5-2A5.5 5.5 0 0 0 2 8.5c0 2.3 1.5 4.05 3 5.5l7 7Z"/>',
+  'Personal Care': '<circle cx="6" cy="6" r="3"/><path d="M8.12 8.12 12 12"/><path d="M20 4 8.12 15.88"/><circle cx="6" cy="18" r="3"/><path d="M14.8 14.8 20 20"/>',
+  Education: '<path d="M21.42 10.922a1 1 0 0 0-.019-1.838L12.83 5.18a2 2 0 0 0-1.66 0L2.6 9.08a1 1 0 0 0 0 1.832l8.57 3.908a2 2 0 0 0 1.66 0z"/><path d="M22 10v6"/><path d="M6 12.5V16a6 3 0 0 0 12 0v-3.5"/>',
+  Services: '<rect width="20" height="14" x="2" y="7" rx="2"/><path d="M16 21V5a2 2 0 0 0-2-2h-4a2 2 0 0 0-2 2v16"/>',
+  'Gifts & Charity': '<rect x="3" y="8" width="18" height="4" rx="1"/><path d="M12 8v13"/><path d="M19 12v7a2 2 0 0 1-2 2H7a2 2 0 0 1-2-2v-7"/><path d="M7.5 8a2.5 2.5 0 0 1 0-5A4.8 8 0 0 1 12 8a4.8 8 0 0 1 4.5-5 2.5 2.5 0 0 1 0 5"/>',
+  Loans: '<path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M12 2 20 7H4z"/>',
+  Fees: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
+  Income: '<rect width="20" height="12" x="2" y="6" rx="2"/><circle cx="12" cy="12" r="2"/><path d="M6 12h.01M18 12h.01"/>',
+  Transfer: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
+  Other: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
+};
+
+function tile(t, withDot = true) {
+  if (t.logo) {
+    return `<div class="tile"><img src="${esc(t.logo)}" alt="" loading="lazy" onerror="this.parentNode.classList.add('nologo');this.remove()">${withDot && t.category ? `<span class="cat-dot" style="background:${catColor(t.category)}"></span>` : ''}</div>`;
+  }
+  if (t.category) {
+    const c = catColor(t.category);
+    return `<div class="tile cat" style="--c:${c}"><svg class="i" viewBox="0 0 24 24" aria-hidden="true">${CAT_ICONS[t.category] || CAT_ICONS.Other}</svg></div>`;
+  }
+  return `<div class="tile">${esc((nice(t.merchant || t.name) || '?').trim()[0] || '?').toUpperCase()}</div>`;
+}
 
 function toast(msg) {
   const t = document.getElementById('toast');
@@ -39,29 +112,68 @@ async function api(path, opts = {}) {
   return data;
 }
 
-function logo(t) {
-  if (t.logo) return `<div class="logo"><img src="${esc(t.logo)}" alt="" loading="lazy"></div>`;
-  return `<div class="logo">${esc((t.merchant || t.name || '?').trim()[0] || '?').toUpperCase()}</div>`;
+const state = { month: null, cat: '', q: '', lastSync: null };
+
+// ================= navigation =================
+const NAV = [
+  ['overview', 'Overview', '#/'],
+  ['activity', 'Activity', '#/activity'],
+  ['budgets', 'Budgets', '#/budgets'],
+  ['recurring', 'Recurring', '#/recurring'],
+  ['accounts', 'Accounts', '#/accounts'],
+];
+function renderNav(active) {
+  const side = document.getElementById('side');
+  const tabs = document.getElementById('tabs');
+  side.hidden = false; tabs.hidden = false;
+  side.querySelector('.side-nav').innerHTML = [...NAV, ['settings', 'Settings', '#/settings']]
+    .map(([k, label, href]) => `<a href="${href}" class="${k === active ? 'on' : ''}" ${k === active ? 'aria-current="page"' : ''}>${icon(k)}${label}</a>`).join('');
+  tabs.innerHTML = NAV.map(([k, label, href]) => `<a href="${href}" class="${k === active || (active === 'settings' && k === 'accounts') ? 'on' : ''}">${icon(k)}<span>${label}</span></a>`).join('');
+  const sync = document.getElementById('side-sync');
+  sync.innerHTML = `${icon('sync')}<span>Synced ${esc(ago(state.lastSync))}</span>`;
+  sync.onclick = syncNow;
 }
 
-const state = { month: null, cat: null, q: '' };
+function pageHead(title, { sub = '', right = '', back = '' } = {}) {
+  return `${back ? `<a class="back" href="${back[1]}">${icon('left')}${esc(back[0])}</a>` : ''}
+    <header class="page-head"><div><h1>${esc(title)}</h1>${sub ? `<div class="sub small sec">${sub}</div>` : ''}</div>${right}</header>`;
+}
 
-// ---------- sheet ----------
+function monthStepper(month, isCurrent) {
+  return `<div class="stepper">
+    <button class="icon-btn" data-m="-1" aria-label="Previous month">${icon('left')}</button>
+    <button class="icon-btn" data-m="1" aria-label="Next month" ${isCurrent ? 'disabled' : ''}>${icon('right')}</button></div>`;
+}
+
+// ================= sheet =================
 function openSheet(html) {
   const s = document.getElementById('sheet'); const b = document.getElementById('sheet-backdrop');
   s.innerHTML = html; s.hidden = false; b.hidden = false;
   b.onclick = closeSheet;
+  document.addEventListener('keydown', escClose);
   return s;
 }
-function closeSheet() { document.getElementById('sheet').hidden = true; document.getElementById('sheet-backdrop').hidden = true; }
+function escClose(e) { if (e.key === 'Escape') closeSheet(); }
+function closeSheet(instant = false) {
+  const s = document.getElementById('sheet'); const b = document.getElementById('sheet-backdrop');
+  document.removeEventListener('keydown', escClose);
+  if (s.hidden) return;
+  const done = () => { s.hidden = true; b.hidden = true; s.classList.remove('closing'); b.classList.remove('closing'); };
+  if (instant === true || reduceMotion()) return done();
+  s.classList.add('closing'); b.classList.add('closing');
+  setTimeout(done, 200);
+}
 
-// ---------- login ----------
+// ================= login =================
 function renderLogin() {
   document.getElementById('tabs').hidden = true;
+  document.getElementById('side').hidden = true;
   $app.innerHTML = `<div class="login"><form class="card" id="login">
-    <h1 style="margin-top:0">Budget</h1>
-    <div class="field"><label for="pw">Password</label><input id="pw" type="password" autocomplete="current-password" required></div>
-    <button class="full">Open</button><p id="err" class="bad small"></p></form></div>`;
+    <div class="brand"><span class="mark" aria-hidden="true"></span>Budget</div>
+    <label for="pw">Password</label>
+    <input id="pw" type="password" autocomplete="current-password" required>
+    <button class="btn full" style="margin-top:16px">Open</button>
+    <p id="err" class="small neg" style="margin:12px 0 0"></p></form></div>`;
   document.getElementById('login').onsubmit = async (e) => {
     e.preventDefault();
     store.set('pw', document.getElementById('pw').value);
@@ -70,85 +182,189 @@ function renderLogin() {
   };
 }
 
-// ---------- overview ----------
-function lineChart(cur, prev, budget, days) {
-  const W = 320; const H = 96;
-  const max = Math.max(...cur, ...prev, budget || 0, 1);
-  const x = (i) => (i / Math.max(days - 1, 1)) * W;
-  const y = (v) => H - (v / max) * H;
-  const path = (arr) => arr.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)},${y(v).toFixed(1)}`).join('');
-  const budgetLine = budget ? `<line x1="0" x2="${W}" y1="${y(budget)}" y2="${y(budget)}" stroke="var(--mute)" stroke-dasharray="3 4" stroke-width="1"/>` : '';
-  const last = cur.length - 1;
-  return `<svg viewBox="0 0 ${W} ${H}" preserveAspectRatio="none" role="img" aria-label="Cumulative spending this month versus last month">
-    ${budgetLine}
-    <path d="${path(prev)}" fill="none" stroke="var(--prev)" stroke-width="2" vector-effect="non-scaling-stroke"/>
-    <path d="${path(cur)}" fill="none" stroke="var(--accent)" stroke-width="2.5" vector-effect="non-scaling-stroke" stroke-linejoin="round"/>
-    ${last >= 0 ? `<circle cx="${x(last)}" cy="${y(cur[last])}" r="3.5" fill="var(--accent)"/>` : ''}
-  </svg>`;
+// ================= overview =================
+function niceMax(v) {
+  const p = Math.pow(10, Math.floor(Math.log10(v)));
+  for (const m of [1, 1.5, 2, 2.5, 3, 4, 5, 6, 8, 10]) if (m * p >= v) return m * p;
+  return 10 * p;
+}
+
+/** The month chart: this month (ink) against last month (neutral) and the budget pace. */
+function drawSpendChart(el, ov, animate = false) {
+  const W = Math.max(el.clientWidth, 280);
+  const H = W < 560 ? 168 : 232;
+  const pad = { l: 0, r: 44, t: 8, b: 24 };
+  const days = ov.daysInMonth;
+  const cur = ov.cumulative;
+  const prev = ov.prevCumulative.slice(0, days);
+  const budget = ov.totalBudget || 0;
+  const max = niceMax(Math.max(...cur, ...prev, budget, 50) * 1.05);
+  const iw = W - pad.l - pad.r;
+  const ih = H - pad.t - pad.b;
+  const x = (i) => pad.l + (i / (days - 1)) * iw;
+  const y = (v) => pad.t + (1 - v / max) * ih;
+  const line = (arr) => arr.map((v, i) => `${i ? 'L' : 'M'}${x(i).toFixed(1)} ${y(v).toFixed(1)}`).join(' ');
+
+  let g = '';
+  for (let k = 0; k <= 4; k++) {
+    const v = (max / 4) * k;
+    g += `<line x1="${pad.l}" x2="${pad.l + iw}" y1="${y(v)}" y2="${y(v)}" stroke="var(--line)" stroke-width="1"/>`;
+    g += `<text x="${W}" y="${y(v) + 4}" text-anchor="end">${shortMoney(v)}</text>`;
+  }
+  const ticks = [1, 8, 15, 22, days];
+  const mShort = monthName(ov.month, { month: 'short' });
+  g += ticks.map((d, k) => `<text x="${x(d - 1)}" y="${H - 4}" text-anchor="${k === 0 ? 'start' : k === ticks.length - 1 ? 'end' : 'middle'}">${mShort} ${d}</text>`).join('');
+
+  if (budget) g += `<line x1="${x(0)}" y1="${y(0)}" x2="${x(days - 1)}" y2="${y(budget)}" stroke="var(--ink-3)" stroke-width="1.25" stroke-dasharray="3 4"/>`;
+  if (prev.length) g += `<path d="${line(prev)}" fill="none" stroke="var(--ink-3)" stroke-opacity="0.55" stroke-width="1.5" stroke-linejoin="round"/>`;
+  if (cur.length) {
+    const last = cur.length - 1;
+    const a = animate ? ' area' : '';
+    const e = animate ? ' end' : '';
+    g += `<path class="${a}" d="${line(cur)} L${x(last)} ${y(0)} L${x(0)} ${y(0)} Z" fill="var(--accent)" fill-opacity="0.08"/>`;
+    g += `<path class="cur-line" d="${line(cur)}" fill="none" stroke="var(--accent)" stroke-width="2.25" stroke-linejoin="round" stroke-linecap="round"/>`;
+    if (ov.isCurrent) {
+      g += `<line class="${e}" x1="${x(last)}" x2="${x(last)}" y1="${pad.t}" y2="${y(0)}" stroke="var(--ink)" stroke-opacity="0.2" stroke-width="1"/>`;
+    }
+    g += `<circle class="${e}" cx="${x(last)}" cy="${y(cur[last])}" r="4" fill="var(--card)" stroke="var(--accent)" stroke-width="2.25"/>`;
+  }
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Spending through the month compared with last month">${g}</svg>`;
+  const path = el.querySelector('.cur-line');
+  if (animate && path) {
+    path.style.setProperty('--len', Math.ceil(path.getTotalLength()) + 1);
+    path.classList.add('draw');
+  }
+}
+
+// Figures count up to their value (skipped when the user prefers less motion)
+const reduceMotion = () => window.matchMedia('(prefers-reduced-motion: reduce)').matches;
+function countUp(root = $app) {
+  if (reduceMotion()) return;
+  root.querySelectorAll('[data-count]').forEach((el) => {
+    const to = Number(el.dataset.count);
+    const t0 = performance.now();
+    const dur = 700;
+    const step = (now) => {
+      const p = Math.min((now - t0) / dur, 1);
+      el.textContent = fmt(to * (1 - Math.pow(1 - p, 3)));
+      if (p < 1) requestAnimationFrame(step);
+    };
+    requestAnimationFrame(step);
+  });
 }
 
 function budgetRow(c, ov) {
   const pct = c.limit ? c.spent / c.limit : 0;
-  const cls = pct >= 1 ? 'bad' : pct >= 0.85 ? 'warn' : '';
-  const pace = ov.isCurrent && c.limit ? Math.min(ov.dayNum / ov.daysInMonth, 1) * 100 : null;
-  const right = c.limit
-    ? `<span class="num">${fmt(c.spent, false)}</span> <span class="muted small num">/ ${fmt(c.limit, false)}</span>`
-    : `<span class="num">${fmt(c.spent, false)}</span>`;
-  return `<a href="#/activity?cat=${encodeURIComponent(c.category)}&month=${ov.month}">
-    <div class="row"><div class="grow">${esc(c.category)}${pct >= 1 ? '<span class="pill bad">over</span>' : ''}</div><div>${right}</div></div>
-    ${c.limit ? `<div class="bar ${cls}"><span style="width:${Math.min(pct, 1) * 100}%"></span>${pace != null ? `<i class="pace" style="left:${pace}%"></i>` : ''}</div>
-    <div class="small muted" style="margin-top:4px">${pct >= 1 ? `${fmt(c.spent - c.limit, false)} over` : `${fmt(c.limit - c.spent, false)} left`}</div>` : ''}
-  </a>`;
+  const pace = ov.isCurrent ? ov.dayNum / ov.daysInMonth : 1;
+  const cls = pct >= 1 ? 'over' : pct > pace + 0.05 ? 'ahead' : 'ok';
+  const href = `#/activity?cat=${encodeURIComponent(c.category)}&month=${ov.month}`;
+  if (!c.limit) {
+    return `<a href="${href}"><span class="dot" style="background:${catColor(c.category)}"></span><span class="grow">${esc(c.category)}</span><span class="amount">${fmt(c.spent)}</span></a>`;
+  }
+  const status = pct >= 1 ? `<span class="neg">${fmt(c.spent - c.limit)} over</span>`
+    : cls === 'ahead' ? `<span style="color:var(--warn)">${fmt(c.limit - c.spent)} left · ahead of pace</span>`
+      : `${fmt(c.limit - c.spent)} left`;
+  return `<a href="${href}" class="budget-row">
+    <div class="top"><span class="name">${dot(c.category)}${esc(c.category)}</span>
+      <span class="amount">${fmt(c.spent)} <span class="muted">/ ${fmt(c.limit)}</span></span></div>
+    <div class="bar ${cls}"><span class="fill" style="width:${Math.min(pct, 1) * 100}%"></span>${ov.isCurrent ? `<span class="pace" style="left:${pace * 100}%" title="Where you'd be at an even pace"></span>` : ''}</div>
+    <div class="under meta"><span>${status}</span><span>${Math.round(pct * 100)}%</span></div></a>`;
+}
+
+function txRow(t) {
+  return `<button class="row" data-id="${esc(t.id)}">${tile(t)}
+    <span class="grow"><span class="title ellipsis" style="display:block">${esc(nice(t.merchant || t.name))}${t.pending ? '<span class="tag">pending</span>' : ''}</span>
+      <span class="meta ellipsis" style="display:block">${esc(t.category)} · ${esc(t.account)} ····${esc(t.mask)}</span></span>
+    <span class="amount ${t.amount < 0 ? 'in' : ''}">${txAmt(t.amount)}</span></button>`;
 }
 
 async function renderOverview() {
-  const month = state.month;
-  const [ov, rec] = await Promise.all([api(`/api/overview${month ? `?month=${month}` : ''}`), api('/api/recurring')]);
+  const [ov, rec, recent] = await Promise.all([
+    api(`/api/overview${state.month ? `?month=${state.month}` : ''}`),
+    api('/api/recurring'),
+    api('/api/transactions?limit=6'),
+  ]);
   state.month = ov.month;
+  state.lastSync = ov.lastSync;
+  renderNav('overview');
+
   const diff = ov.spent - ov.prevSpentToDate;
+  const prevName = monthName(shiftMonth(ov.month, -1), { month: 'long' });
   const broken = ov.items.filter((i) => i.status !== 'ok');
   const budgeted = ov.categories.filter((c) => c.limit);
-  const unbudgeted = ov.categories.filter((c) => !c.limit && c.spent > 0);
+  const other = ov.categories.filter((c) => !c.limit && c.spent > 0);
+  const today = todayStr();
+  const in30 = new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-CA');
+  const soon = rec.items.filter((r) => r.nextDate >= today && r.nextDate <= in30).sort((a, b) => (a.nextDate < b.nextDate ? -1 : 1)).slice(0, 5);
+  const compare = ov.prevSpentToDate
+    ? `<b class="${diff > 0 ? 'neg' : 'pos'}">${fmt(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}</b> than ${prevName}${ov.isCurrent ? ` by ${shortDate(ov.today).replace(/^\w+/, monthName(shiftMonth(ov.month, -1), { month: 'short' }))}` : ''}`
+    : `Nothing recorded for ${prevName}`;
 
   $app.innerHTML = `
-    <div class="month"><h1>${esc(monthName(ov.month))}</h1>
-      <div class="arrows"><button data-m="-1" aria-label="Previous month">‹</button><button data-m="1" aria-label="Next month" ${ov.isCurrent ? 'disabled' : ''}>›</button></div></div>
+    ${pageHead(monthName(ov.month), { right: monthStepper(ov.month, ov.isCurrent) })}
+    ${broken.map((i) => `<div class="notice">${icon('alert')}<div class="grow"><b style="font-weight:500">${esc(i.institution)}</b> needs to reconnect
+      <div class="meta">${esc(i.last_error || i.status)}</div></div><a class="btn secondary" href="#/accounts">Fix</a></div>`).join('')}
 
-    ${broken.map((i) => `<div class="card"><div class="row"><div class="grow"><b>${esc(i.institution)}</b> needs attention<div class="small muted">${esc(i.last_error || i.status)}</div></div><a class="btn" href="#/accounts">Fix</a></div></div>`).join('')}
+    <div class="grid two fade-in">
+      <div class="stack">
+        <section class="card hero">
+          <div class="label">Spent ${ov.isCurrent ? 'so far' : `in ${monthName(ov.month, { month: 'long' })}`}</div>
+          <div class="figure" data-count="${ov.spent}">${fmt(ov.spent)}</div>
+          <div class="compare small">${ov.totalBudget ? `${fmt(ov.totalBudget)} budget · ` : ''}${compare}</div>
+          <div class="chart" id="chart"></div>
+          <div class="legend"><span><i style="background:var(--accent)"></i>${esc(monthName(ov.month, { month: 'long' }))}</span>
+            <span><i style="background:var(--ink-3);opacity:.55"></i>${esc(prevName)}</span>
+            ${ov.totalBudget ? '<span><i class="dash"></i>Budget pace</span>' : ''}</div>
+        </section>
 
-    <div class="card hero">
-      <div class="label">Spent${ov.isCurrent ? ' so far' : ''}</div>
-      <div class="big num">${fmt(ov.spent)}</div>
-      <div class="sub">${ov.totalBudget ? `of ${fmt(ov.totalBudget, false)} budget · ` : ''}<span class="${diff > 0 ? 'bad' : 'good'}">${fmt(Math.abs(diff), false)} ${diff > 0 ? 'more' : 'less'}</span> than last month${ov.isCurrent ? ' by this day' : ''}</div>
-      <div class="chart">${lineChart(ov.cumulative, ov.prevCumulative, ov.totalBudget, ov.daysInMonth)}
-        <div class="legend"><span><i style="background:var(--accent)"></i>This month</span><span><i style="background:var(--prev)"></i>Last month</span>${ov.totalBudget ? '<span><i style="background:var(--mute)"></i>Budget</span>' : ''}</div></div>
-    </div>
+        <section class="card">
+          <div class="card-head"><h2>Budgets</h2><a href="#/budgets">${budgeted.length ? 'Edit' : 'Set up'}</a></div>
+          ${budgeted.length ? `<div class="rows">${budgeted.map((c) => budgetRow(c, ov)).join('')}</div>`
+            : `<div class="card-foot small sec">Set a monthly limit per category. The thin mark on each bar shows where an even pace would put you today.</div>`}
+          ${other.length ? `<div class="card-head" style="padding-top:20px"><h2 class="sec">${budgeted.length ? 'Not budgeted' : 'By category'}</h2></div>
+            <div class="rows">${other.map((c) => budgetRow(c, ov)).join('')}</div>` : ''}
+        </section>
+      </div>
 
-    <h2>Budgets</h2>
-    ${budgeted.length ? `<div class="card flush list">${budgeted.map((c) => budgetRow(c, ov)).join('')}</div>`
-      : `<div class="card"><div class="row"><div class="grow small">No budgets yet. Set monthly limits and get alerts at 80% and 100%.</div><a class="btn" href="#/budgets">Set up</a></div></div>`}
-    ${unbudgeted.length ? `<h2>Other spending</h2><div class="card flush list">${unbudgeted.map((c) => budgetRow(c, ov)).join('')}</div>` : ''}
+      <div class="stack">
+        <section class="card">
+          <div class="card-head"><h2>Coming up</h2><a href="#/recurring">${fmt(rec.monthlyTotal)}/mo</a></div>
+          ${soon.length ? `<div class="rows">${soon.map((r) => `
+            <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}"><span class="cal">${esc(monthName(r.nextDate.slice(0, 7), { month: 'short' }))}<b>${Number(r.nextDate.slice(8))}</b></span>
+              <span class="grow ellipsis">${esc(nice(r.merchant))}<span class="meta" style="display:block">${esc(r.cadence)}</span></span>
+              <span class="amount">${r.variable ? '~' : ''}${fmt(r.amount)}</span></a>`).join('')}</div>`
+            : '<div class="card-foot small muted">No recurring charges due soon</div>'}
+        </section>
 
-    ${ov.topMerchants.length ? `<h2>Top merchants</h2><div class="card flush list">${ov.topMerchants.map((m) => `
-      <a href="#/activity?merchant=${encodeURIComponent(m.merchant)}"><div class="row">${logo(m)}<div class="grow ellipsis">${esc(m.merchant)}<div class="small muted">${m.n} purchase${m.n > 1 ? 's' : ''}</div></div><div class="amount num">${fmt(m.spent)}</div></div></a>`).join('')}</div>` : ''}
+        <section class="card">
+          <div class="card-head"><h2>Net worth</h2><a href="#/accounts">Accounts</a></div>
+          <div class="card-foot"><div class="amount" style="text-align:left;font-size:22px;line-height:28px">${fmt(ov.netWorth.total)}</div>
+            <div class="meta" style="margin-top:4px">${fmt(ov.netWorth.assets)} assets · ${fmt(ov.netWorth.liabilities)} owed</div></div>
+        </section>
 
-    <h2>Subscriptions & bills</h2>
-    <div class="card flush list">
-      <a href="#/recurring"><div class="row"><div class="grow">${rec.items.length} recurring charges<div class="small muted">detected from your history</div></div><div class="amount num">${fmt(rec.monthlyTotal, false)}<span class="muted small">/mo</span></div></div></a>
-    </div>
+        ${ov.topMerchants.length ? `<section class="card">
+          <div class="card-head"><h2>Top merchants</h2></div>
+          <div class="rows">${ov.topMerchants.map((m) => `
+            <a href="#/activity?merchant=${encodeURIComponent(m.merchant)}">${tile(m, false)}<span class="grow ellipsis">${esc(nice(m.merchant))}
+              <span class="meta" style="display:block">${m.n} purchase${m.n > 1 ? 's' : ''}</span></span><span class="amount">${fmt(m.spent)}</span></a>`).join('')}</div>
+        </section>` : ''}
 
-    <h2>Net worth</h2>
-    <div class="card flush list">
-      <a href="#/accounts"><div class="row"><div class="grow">Net worth<div class="small muted">${fmt(ov.netWorth.assets, false)} assets · ${fmt(ov.netWorth.liabilities, false)} owed</div></div><div class="amount num">${fmt(ov.netWorth.total, false)}</div></div></a>
-    </div>
-    <p class="small muted" style="text-align:center">Synced ${esc(ago(ov.lastSync))} · <button class="ghost small" id="sync">Sync now</button></p>`;
+        <section class="card">
+          <div class="card-head"><h2>Recent</h2><a href="#/activity">All activity</a></div>
+          <div class="rows" id="recent">${recent.rows.map(txRow).join('')}</div>
+        </section>
+      </div>
+    </div>`;
 
+  const chartEl = document.getElementById('chart');
+  drawSpendChart(chartEl, ov, !reduceMotion());
+  window.onresize = () => { clearTimeout(window.__rz); window.__rz = setTimeout(() => chartEl.isConnected && drawSpendChart(chartEl, ov), 120); };
   $app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => { state.month = shiftMonth(ov.month, Number(b.dataset.m)); renderOverview(); }));
-  document.getElementById('sync').onclick = syncNow;
+  bindTxRows(document.getElementById('recent'), recent.rows, renderOverview);
 }
 
 async function syncNow() {
-  toast('Syncing…');
+  toast('Syncing');
   try {
     const r = await api('/api/sync', { method: 'POST' });
     toast(r.errors.length ? `Synced with problems: ${r.errors[0]}` : `Synced · ${r.added} new`);
@@ -156,91 +372,121 @@ async function syncNow() {
   } catch (e) { toast(e.message); }
 }
 
-// ---------- recurring ----------
+// ================= recurring =================
 async function renderRecurring() {
   const rec = await api('/api/recurring');
-  $app.innerHTML = `<p><a class="ghost" href="#/" style="color:var(--accent);text-decoration:none">‹ Overview</a></p>
-    <h1>Subscriptions & bills</h1>
-    <div class="card hero"><div class="label">About</div><div class="big num">${fmt(rec.monthlyTotal)}<span class="muted" style="font-size:18px"> /mo</span></div>
-    <div class="sub">${fmt(rec.monthlyTotal * 12, false)} a year across ${rec.items.length} charges</div></div>
-    ${rec.items.length ? `<div class="card flush list">${rec.items.map((r) => `
-      <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}"><div class="row">${logo(r)}<div class="grow ellipsis">${esc(r.merchant)}
-        <div class="small muted">${esc(r.cadence)}${r.variable ? ', amount varies' : ''} · next ~${esc(new Date(r.nextDate + 'T12:00:00').toLocaleDateString('en-US', { month: 'short', day: 'numeric' }))}</div></div>
-        <div class="amount num">${r.variable ? '~' : ''}${fmt(r.amount)}</div></div></a>`).join('')}</div>` : '<div class="card empty">Nothing recurring found yet.</div>'}`;
+  renderNav('recurring');
+  const today = todayStr();
+  const upcoming = [...rec.items].sort((a, b) => (a.nextDate < b.nextDate ? -1 : 1));
+  const in7 = new Date(Date.now() + 7 * 864e5).toLocaleDateString('en-CA');
+  const groups = [
+    ['Next 7 days', upcoming.filter((r) => r.nextDate >= today && r.nextDate <= in7)],
+    ['Later', upcoming.filter((r) => r.nextDate > in7)],
+    ['Overdue or late', upcoming.filter((r) => r.nextDate < today)],
+  ].filter(([, list]) => list.length);
+
+  $app.innerHTML = `${pageHead('Recurring', { sub: 'Subscriptions and bills found in your history' })}
+    <div class="stats fade-in">
+      <div class="card stat"><div class="small sec">Per month</div><div class="figure" data-count="${rec.monthlyTotal}">${fmt(rec.monthlyTotal)}</div></div>
+      <div class="card stat"><div class="small sec">Per year</div><div class="figure" data-count="${rec.monthlyTotal * 12}">${fmt(rec.monthlyTotal * 12)}</div></div>
+    </div>
+    ${groups.length ? groups.map(([label, list]) => `<div class="section-title">${label}</div>
+      <section class="card"><div class="rows">${list.map((r) => `
+        <a href="#/activity?merchant=${encodeURIComponent(r.merchant)}"><span class="cal">${esc(monthName(r.nextDate.slice(0, 7), { month: 'short' }))}<b>${Number(r.nextDate.slice(8))}</b></span>
+          ${tile(r, true)}
+          <span class="grow ellipsis"><span class="title">${esc(nice(r.merchant))}</span>
+            <span class="meta" style="display:block">${esc(r.cadence)}${r.variable ? ', amount varies' : ''} · last ${esc(shortDate(r.lastDate))}</span></span>
+          <span class="amount">${r.variable ? '~' : ''}${fmt(r.amount)}</span></a>`).join('')}</div></section>`).join('')
+      : '<section class="card empty">No recurring charges found yet</section>'}`;
 }
 
-// ---------- activity ----------
+// ================= activity =================
 async function renderActivity(params) {
-  if (params.has('cat')) state.cat = params.get('cat') || null;
-  if (params.has('month')) state.month = params.get('month');
+  if (params.has('cat')) state.cat = params.get('cat') || '';
+  const month = params.get('month') || '';
   const merchant = params.get('merchant');
+  renderNav('activity');
   const { categories } = await api('/api/budgets');
   const all = [...categories, 'Income', 'Transfer'];
 
   $app.innerHTML = `
-    <h1>${merchant ? esc(merchant) : 'Activity'}</h1>
-    <div class="field"><input id="q" type="search" placeholder="Search merchants" value="${esc(state.q)}"></div>
-    ${merchant ? '' : `<div class="chips">
-      <button class="chip ${state.cat ? '' : 'on'}" data-cat="">All</button>
-      ${all.map((c) => `<button class="chip ${state.cat === c ? 'on' : ''}" data-cat="${esc(c)}">${esc(c)}</button>`).join('')}</div>`}
-    <div id="list"></div><div id="more"></div>`;
+    ${merchant ? pageHead(nice(merchant), { back: ['Activity', '#/activity'] }) : pageHead('Activity', { sub: month && state.cat ? `${esc(state.cat)} in ${esc(monthName(month))}` : '' })}
+    ${merchant ? '' : `<div class="filters">
+      <label class="search">${icon('search')}<input id="q" type="search" placeholder="Search" value="${esc(state.q)}" aria-label="Search merchants"></label>
+      <select id="cat" aria-label="Category"><option value="">All categories</option>${all.map((c) => `<option ${state.cat === c ? 'selected' : ''}>${esc(c)}</option>`).join('')}</select>
+    </div>`}
+    <div id="list" class="fade-in"></div><div id="more" style="margin-top:16px"></div>`;
 
   let offset = 0;
+  let rowsById = {};
+  let lastDate = '';
   const load = async (reset) => {
-    if (reset) { offset = 0; document.getElementById('list').innerHTML = ''; }
+    const list = document.getElementById('list');
+    if (reset) { offset = 0; rowsById = {}; lastDate = ''; list.innerHTML = ''; }
     const qs = new URLSearchParams({ limit: 60, offset });
     if (merchant) qs.set('merchant', merchant);
     else {
       if (state.cat) qs.set('category', state.cat);
       if (state.q) qs.set('q', state.q);
-      if (state.cat && state.month) qs.set('month', state.month);
+      if (state.cat && month) qs.set('month', month);
     }
     const { rows, hasMore } = await api(`/api/transactions?${qs}`);
     offset += rows.length;
-    const list = document.getElementById('list');
-    if (!rows.length && reset) list.innerHTML = '<div class="card empty">No transactions.</div>';
-    let lastDate = list.dataset.last || '';
+    if (!rows.length && reset) list.innerHTML = '<section class="card empty">No transactions</section>';
     let html = '';
     let group = [];
-    const flush = () => { if (group.length) html += `<div class="card flush list">${group.join('')}</div>`; group = []; };
+    const flush = () => { if (group.length) html += `<section class="card"><div class="rows">${group.join('')}</div></section>`; group = []; };
     for (const t of rows) {
-      if (t.date !== lastDate) { flush(); html += `<div class="date-head">${esc(dayLabel(t.date))}</div>`; lastDate = t.date; }
-      group.push(`<button class="rowbtn" data-id="${esc(t.id)}"><div class="row">${logo(t)}
-        <div class="grow ellipsis">${esc(t.merchant || t.name)}${t.pending ? '<span class="pill">pending</span>' : ''}
-          <div class="small muted ellipsis">${esc(t.category)} · ${esc(t.account)} ····${esc(t.mask)}</div></div>
-        <div class="amount num ${t.amount < 0 ? 'credit' : ''}">${t.amount < 0 ? '+' : ''}${fmt(Math.abs(t.amount))}</div></div></button>`);
-      list._rows = { ...(list._rows || {}), [t.id]: t };
+      rowsById[t.id] = t;
+      if (t.date !== lastDate) { flush(); html += `<div class="date-label">${esc(dayLabel(t.date))}</div>`; lastDate = t.date; }
+      group.push(txRow(t));
     }
     flush();
-    list.dataset.last = lastDate;
     list.insertAdjacentHTML('beforeend', html);
-    document.getElementById('more').innerHTML = hasMore ? '<button class="secondary full" id="loadmore">Load more</button>' : '';
+    document.getElementById('more').innerHTML = hasMore ? '<button class="btn secondary full" id="loadmore">Load more</button>' : '';
     if (hasMore) document.getElementById('loadmore').onclick = () => load(false);
   };
 
   document.getElementById('list').onclick = (e) => {
     const b = e.target.closest('[data-id]');
-    if (b) editTx(document.getElementById('list')._rows[b.dataset.id], all, () => load(true));
+    if (b) editTx(rowsById[b.dataset.id], all, () => load(true));
   };
-  $app.querySelectorAll('[data-cat]').forEach((b) => (b.onclick = () => { state.cat = b.dataset.cat || null; state.month = null; renderActivity(new URLSearchParams()); }));
-  let timer;
-  document.getElementById('q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { state.q = e.target.value.trim(); load(true); }, 250); };
+  if (!merchant) {
+    document.getElementById('cat').onchange = (e) => { state.cat = e.target.value; location.hash = '#/activity'; renderActivity(new URLSearchParams()); };
+    let timer;
+    document.getElementById('q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { state.q = e.target.value.trim(); load(true); }, 250); };
+  }
   await load(true);
+}
+
+function bindTxRows(container, rows, done) {
+  if (!container) return;
+  const byId = Object.fromEntries(rows.map((r) => [r.id, r]));
+  container.onclick = async (e) => {
+    const b = e.target.closest('[data-id]');
+    if (!b) return;
+    const { categories } = await api('/api/budgets');
+    editTx(byId[b.dataset.id], [...categories, 'Income', 'Transfer'], done);
+  };
 }
 
 function editTx(t, cats, done) {
   let chosen = t.category;
+  const name = nice(t.merchant || t.name);
   const s = openSheet(`
-    <div class="row">${logo(t)}<div class="grow"><b>${esc(t.merchant || t.name)}</b><div class="small muted">${esc(dayLabel(t.date))} · ${esc(t.account)} ····${esc(t.mask)}</div></div>
-      <div class="amount num">${fmt(t.amount)}</div></div>
-    ${t.name !== t.merchant ? `<p class="small muted">${esc(t.name)}</p>` : ''}
-    <div class="cat-grid">${cats.map((c) => `<button data-c="${esc(c)}" class="${c === t.category ? 'on' : ''}">${esc(c)}</button>`).join('')}</div>
-    <label class="row" style="margin:12px 0"><span class="grow">Always use this for ${esc(t.merchant || t.name)}</span>
-      <span class="switch"><input type="checkbox" id="always" checked><span></span></span></label>
-    <button class="full" id="save">Save</button>`);
+    <div class="sheet-head">${tile(t, false)}<div class="grow"><div class="title ellipsis">${esc(name)}</div>
+      <div class="meta">${esc(dayLabel(t.date))} · ${esc(t.account)} ····${esc(t.mask)}${t.pending ? ' · pending' : ''}</div></div>
+      <div class="amount ${t.amount < 0 ? 'in' : ''}" style="font-size:17px">${txAmt(t.amount)}</div></div>
+    ${t.name && t.name !== t.merchant ? `<div class="meta" style="margin-top:8px">${esc(t.name)}</div>` : ''}
+    <div class="sheet-label">Category</div>
+    <div class="cat-grid">${cats.map((c) => `<button type="button" data-c="${esc(c)}" class="${c === t.category ? 'on' : ''}">${dot(c)}<span class="ellipsis">${esc(c)}</span></button>`).join('')}</div>
+    <label class="check-row"><span class="grow">Use for every purchase from ${esc(name)}</span>
+      <span class="switch"><input type="checkbox" id="always" ${t.merchant ? 'checked' : ''}><span></span></span></label>
+    <div style="display:flex;gap:8px"><button class="btn secondary" id="cancel" style="flex:1">Cancel</button><button class="btn" id="save" style="flex:2">Save</button></div>`);
   s.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => {
     chosen = b.dataset.c; s.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x === b));
   }));
+  s.querySelector('#cancel').onclick = closeSheet;
   s.querySelector('#save').onclick = async () => {
     try {
       const r = await api(`/api/transactions/${encodeURIComponent(t.id)}`, { method: 'PATCH', body: { category: chosen, applyToMerchant: s.querySelector('#always').checked } });
@@ -249,33 +495,52 @@ function editTx(t, cats, done) {
   };
 }
 
-// ---------- budgets ----------
+// ================= budgets =================
 async function renderBudgets() {
-  const { categories, budgets, averages } = await api('/api/budgets');
-  const total = () => [...$app.querySelectorAll('input[data-b]')].reduce((s, i) => s + (Number(i.value) || 0), 0);
-  $app.innerHTML = `<h1>Budgets</h1>
-    <p class="small muted">Monthly limits. You'll get an email at 80% and when you go over. "avg" is your average over the last 3 months.</p>
-    <div class="card flush list">${categories.map((c) => `
-      <div class="row"><div class="grow">${esc(c)}<div class="small muted num">${averages[c] ? `avg ${fmt(averages[c], false)}` : 'no recent spending'}</div></div>
-      <input class="budget-input num" data-b="${esc(c)}" inputmode="decimal" placeholder="—" value="${budgets[c] ?? ''}"></div>`).join('')}</div>
-    <div class="card row"><div class="grow">Total</div><div class="amount num" id="total">${fmt(total(), false)}</div></div>
-    <button class="secondary full" id="suggest" style="margin-bottom:8px">Fill empty ones from averages</button>
-    <button class="full" id="save">Save budgets</button>`;
+  renderNav('budgets');
+  const [{ categories, budgets, averages }, ov] = await Promise.all([api('/api/budgets'), api('/api/overview')]);
+  const spent = Object.fromEntries(ov.categories.map((c) => [c.category, c.spent]));
+  const pace = ov.dayNum / ov.daysInMonth;
+  // Categories you actually spend in first
+  const ordered = [...categories].sort((a, b) => (budgets[b] ? 1 : 0) - (budgets[a] ? 1 : 0) || (averages[b] || 0) - (averages[a] || 0));
+
+  const row = (c) => {
+    const lim = budgets[c] || 0;
+    const s = spent[c] || 0;
+    const pct = lim ? s / lim : 0;
+    const cls = pct >= 1 ? 'over' : pct > pace + 0.05 ? 'ahead' : 'ok';
+    return `<div class="budget-row">
+      <div class="top" style="align-items:center"><span class="name">${dot(c)}${esc(c)}</span>
+        <input class="money-input" data-b="${esc(c)}" inputmode="decimal" placeholder="No limit" value="${lim || ''}" aria-label="${esc(c)} monthly limit"></div>
+      ${lim ? `<div class="bar ${cls}"><span class="fill" style="width:${Math.min(pct, 1) * 100}%"></span><span class="pace" style="left:${pace * 100}%"></span></div>` : ''}
+      <div class="under meta"><span>${fmt(s)} spent this month</span><span>${averages[c] ? `avg ${fmt(averages[c])}` : 'no recent spending'}</span></div></div>`;
+  };
+
+  $app.innerHTML = `${pageHead('Budgets', { sub: `${esc(monthName(ov.month))} · day ${ov.dayNum} of ${ov.daysInMonth}` })}
+    <div class="stats fade-in">
+      <div class="card stat"><div class="small sec">Budgeted</div><div class="figure" id="total">${fmt(0)}</div></div>
+      <div class="card stat"><div class="small sec">Spent this month</div><div class="figure" data-count="${ov.spent}">${fmt(ov.spent)}</div></div>
+    </div>
+    <section class="card"><div class="rows">${ordered.map(row).join('')}</div></section>
+    <div class="sticky-save"><button class="btn secondary" id="suggest">Fill from 3-month averages</button><button class="btn" id="save" style="flex:1;max-width:240px">Save budgets</button></div>`;
+
   const totalEl = document.getElementById('total');
-  $app.querySelectorAll('input[data-b]').forEach((i) => (i.oninput = () => (totalEl.textContent = fmt(total(), false))));
-  totalEl.textContent = fmt(total(), false);
+  const recalc = () => (totalEl.textContent = fmt([...$app.querySelectorAll('input[data-b]')].reduce((s, i) => s + (Number(i.value) || 0), 0)));
+  $app.querySelectorAll('input[data-b]').forEach((i) => (i.oninput = recalc));
+  recalc();
   document.getElementById('suggest').onclick = () => {
-    $app.querySelectorAll('input[data-b]').forEach((i) => { if (!i.value && averages[i.dataset.b] >= 10) i.value = Math.ceil(averages[i.dataset.b] / 10) * 10; });
-    totalEl.textContent = fmt(total(), false);
+    let n = 0;
+    $app.querySelectorAll('input[data-b]').forEach((i) => { if (!i.value && averages[i.dataset.b] >= 10) { i.value = Math.ceil(averages[i.dataset.b] / 10) * 10; n++; } });
+    recalc(); toast(n ? `Filled ${n} from your averages` : 'Nothing to fill');
   };
   document.getElementById('save').onclick = async () => {
     const body = {};
     $app.querySelectorAll('input[data-b]').forEach((i) => (body[i.dataset.b] = i.value ? Number(i.value) : 0));
-    try { await api('/api/budgets', { method: 'PUT', body }); toast('Budgets saved'); } catch (e) { toast(e.message); }
+    try { await api('/api/budgets', { method: 'PUT', body }); toast('Budgets saved'); renderBudgets(); } catch (e) { toast(e.message); }
   };
 }
 
-// ---------- accounts & settings ----------
+// ================= accounts =================
 let plaidLoaded;
 function loadPlaid() {
   return (plaidLoaded ||= new Promise((res, rej) => {
@@ -308,77 +573,114 @@ async function openLink({ kind, item_id }) {
 async function importHistory(itemId) {
   for (let i = 0; i < 40; i++) {
     const r = await api(`/api/items/${itemId}/sync`, { method: 'POST' });
-    toast(`Importing history… ${r.total} transactions`);
+    toast(`Importing history · ${r.total} transactions`);
     if (r.error) { toast(r.error); return; }
     if (!r.hasMore) break;
   }
   toast('Import finished');
 }
 
-async function renderAccounts() {
-  const [{ items, accounts, holdings, netWorth }, { settings, email, plaidEnv }, rules] =
-    await Promise.all([api('/api/accounts'), api('/api/settings'), api('/api/rules')]);
-  const byItem = (id) => accounts.filter((a) => a.item_id === id);
-  const bal = (a) => (a.type === 'credit' || a.type === 'loan') ? -Math.abs(a.current || 0) : (a.current || 0);
-  const toggle = (key, label, sub) => `<label class="row"><div class="grow">${label}${sub ? `<div class="small muted">${sub}</div>` : ''}</div>
-    <span class="switch"><input type="checkbox" data-set="${key}" ${settings[key] === '1' ? 'checked' : ''}><span></span></span></label>`;
+function cardStyle(a, inst) {
+  const i = (inst || '').toLowerCase();
+  if (i.includes('american express') || i.includes('amex')) return 'gold';
+  if (a.type === 'credit') return 'red';
+  if (a.type === 'depository') return 'navy';
+  return 'graphite';
+}
 
-  $app.innerHTML = `<h1>Accounts</h1>
-    <div class="card hero"><div class="label">Net worth</div><div class="big num">${fmt(netWorth.total, false)}</div>
-      <div class="sub">${fmt(netWorth.assets, false)} assets · ${fmt(netWorth.liabilities, false)} owed</div></div>
+function paymentCard(a, inst) {
+  const owed = a.type === 'credit' || a.type === 'loan';
+  const bal = owed ? Math.abs(a.current || 0) : (a.current || 0);
+  const util = owed && a.credit_limit ? Math.min(bal / a.credit_limit, 1) : null;
+  return `<div class="pcard ${cardStyle(a, inst)}">
+    <div class="top"><div><div class="inst">${esc(inst)}</div><div class="acct ellipsis">${esc(a.name)}</div></div>${a.type === 'credit' ? '<span class="chip"></span>' : ''}</div>
+    <div><div class="small" style="opacity:.8">${owed ? 'Balance' : a.type === 'investment' ? 'Value' : 'Available'}</div>
+      <div class="bal">${fmt(owed ? bal : (a.available ?? bal))}</div>
+      ${util != null ? `<div class="util"><span style="width:${util * 100}%"></span></div>` : ''}</div>
+    <div class="bottom"><span class="mask">···· ${esc(a.mask)}</span><span>${util != null ? `${fmt(a.credit_limit)} limit` : esc(a.subtype || a.type)}</span></div>
+  </div>`;
+}
+
+async function renderAccounts() {
+  renderNav('accounts');
+  const { items, accounts, holdings, netWorth } = await api('/api/accounts');
+  const instOf = Object.fromEntries(items.map((i) => [i.item_id, i.institution]));
+  const visible = accounts.filter((a) => !a.hidden);
+  const order = { credit: 0, depository: 1, investment: 2, loan: 3 };
+  visible.sort((a, b) => (order[a.type] ?? 9) - (order[b.type] ?? 9));
+
+  $app.innerHTML = `${pageHead('Accounts', { right: `<a class="icon-btn" href="#/settings" aria-label="Settings">${icon('settings')}</a>` })}
+    <div class="stats fade-in">
+      <div class="card stat"><div class="small sec">Net worth</div><div class="figure" data-count="${netWorth.total}">${fmt(netWorth.total)}</div></div>
+      <div class="card stat"><div class="small sec">Assets</div><div class="figure" data-count="${netWorth.assets}">${fmt(netWorth.assets)}</div></div>
+      <div class="card stat"><div class="small sec">Owed</div><div class="figure" data-count="${netWorth.liabilities}">${fmt(netWorth.liabilities)}</div></div>
+    </div>
+    <div class="cards">${visible.map((a) => paymentCard(a, instOf[a.item_id])).join('')}</div>
 
     ${items.map((it) => `
-      <h2>${esc(it.institution)}</h2>
-      <div class="card flush list">
-        ${it.status !== 'ok' ? `<div class="row"><div class="grow bad small">${esc(it.last_error || 'Needs reconnecting')}</div><button data-fix="${esc(it.item_id)}">Reconnect</button></div>` : ''}
-        ${byItem(it.item_id).map((a) => `
-          <div class="row"><div class="grow ellipsis" style="${a.hidden ? 'opacity:.5' : ''}">${esc(a.name)} <span class="muted">····${esc(a.mask)}</span>
-            <div class="small muted">${esc(a.subtype || a.type)}${a.credit_limit ? ` · limit ${fmt(a.credit_limit, false)}` : ''}${a.hidden ? ' · hidden' : ''}</div></div>
-            <div class="amount num">${fmt(bal(a))}</div>
-            <button class="ghost small" data-hide="${esc(a.account_id)}" data-hidden="${a.hidden}">${a.hidden ? 'Show' : 'Hide'}</button></div>
-          ${holdings.filter((h) => h.account_id === a.account_id).slice(0, 8).map((h) => `
-            <div class="row small" style="padding-left:28px"><div class="grow ellipsis muted">${esc(h.symbol || h.name)}</div><div class="num">${fmt(h.value, false)}</div></div>`).join('')}
-        `).join('')}
-        <div class="small muted">Synced ${esc(ago(it.last_sync))}</div>
-      </div>`).join('')}
+      <div class="section-title">${esc(it.institution)} · synced ${esc(ago(it.last_sync))}</div>
+      ${it.status !== 'ok' ? `<div class="notice">${icon('alert')}<div class="grow">Needs to reconnect<div class="meta">${esc(it.last_error || it.status)}</div></div><button class="btn" data-fix="${esc(it.item_id)}">Reconnect</button></div>` : ''}
+      <section class="card"><div class="rows">
+        ${accounts.filter((a) => a.item_id === it.item_id).map((a) => {
+          const bal = (a.type === 'credit' || a.type === 'loan') ? -Math.abs(a.current || 0) : (a.current || 0);
+          const hs = holdings.filter((h) => h.account_id === a.account_id);
+          return `<div style="${a.hidden ? 'opacity:.5' : ''}"><span class="grow ellipsis">${esc(a.name)} <span class="muted mono">····${esc(a.mask)}</span>
+              <span class="meta" style="display:block">${esc(a.subtype || a.type)}${a.hidden ? ' · hidden from totals' : ''}</span></span>
+              <span class="amount">${fmt(bal)}</span>
+              <button class="btn quiet" data-hide="${esc(a.account_id)}" data-hidden="${a.hidden}">${a.hidden ? 'Show' : 'Hide'}</button></div>
+            ${hs.slice(0, 8).map((h) => `<div class="holding"><span class="grow ellipsis sec">${esc(h.symbol || h.name)}</span><span class="amount small">${fmt(h.value)}</span></div>`).join('')}`;
+        }).join('')}
+      </div></section>`).join('')}
 
-    <h2>Add an account</h2>
-    <div class="card">
-      <p class="small muted" style="margin-top:0">Use a computer for this. Big banks open a login popup that doesn't work from the home-screen app. Each new connection uses one of your 10 free Plaid connections.</p>
-      <button class="secondary" data-link="banking">Card or bank</button>
-      <button class="secondary" data-link="investments">Investments</button>
-    </div>
-
-    <h2>Alerts</h2>
-    <div class="card flush list">
-      ${toggle('budgetAlerts', 'Budget alerts', 'Email at 80% and 100% of a budget')}
-      ${toggle('largeTxAlerts', 'Large charges', 'Email when one purchase is over the amount below')}
-      <div class="row"><div class="grow">Large charge amount</div><input class="budget-input num" id="threshold" inputmode="decimal" value="${esc(settings.largeTxThreshold)}"></div>
-      ${toggle('weeklySummary', 'Weekly summary', 'Monday morning')}
-      ${toggle('dailyDigest', 'Daily digest', 'Every morning, yesterday\'s spending')}
-      <div>${email.configured ? '<span class="good small">Email is set up.</span>' : '<span class="bad small">Email is not set up yet (see README).</span>'}
-        <div style="margin-top:8px"><button class="secondary" id="test-email">Send test email</button> <button class="secondary" id="weekly-now">Send weekly summary now</button></div></div>
-    </div>
-
-    ${rules.length ? `<h2>Category rules</h2><div class="card flush list">${rules.map((r) => `
-      <div class="row"><div class="grow ellipsis">${esc(r.pattern)}<div class="small muted">→ ${esc(r.category)}</div></div><button class="ghost small" data-rule="${r.id}">Remove</button></div>`).join('')}</div>` : ''}
-
-    <h2>App</h2>
-    <div class="card flush list">
-      <button class="rowbtn" id="sync">Sync now</button>
-      <button class="rowbtn bad" id="logout">Sign out of this device</button>
-    </div>
-    <p class="small muted" style="text-align:center">Plaid: ${esc(plaidEnv)}</p>`;
+    <div class="section-title">Add an account</div>
+    <section class="card card-pad">
+      <p class="small sec" style="margin:0 0 16px">Do this from a computer: big banks open a login popup that the home-screen app can't show. Each new connection uses one of your 10 free Plaid connections, and removing one doesn't give it back.</p>
+      <div style="display:flex;gap:8px;flex-wrap:wrap"><button class="btn secondary" data-link="banking">${icon('plus')}Card or bank</button><button class="btn secondary" data-link="investments">${icon('plus')}Investments</button></div>
+    </section>`;
 
   $app.querySelectorAll('[data-fix]').forEach((b) => (b.onclick = () => openLink({ item_id: b.dataset.fix })));
   $app.querySelectorAll('[data-link]').forEach((b) => (b.onclick = () => openLink({ kind: b.dataset.link })));
   $app.querySelectorAll('[data-hide]').forEach((b) => (b.onclick = async () => {
     await api(`/api/accounts/${b.dataset.hide}`, { method: 'PATCH', body: { hidden: b.dataset.hidden !== '1' } }); renderAccounts();
   }));
-  $app.querySelectorAll('[data-rule]').forEach((b) => (b.onclick = async () => { await api(`/api/rules/${b.dataset.rule}`, { method: 'DELETE' }); renderAccounts(); }));
+}
+
+// ================= settings =================
+async function renderSettings() {
+  renderNav('settings');
+  const [{ settings, email, plaidEnv }, rules] = await Promise.all([api('/api/settings'), api('/api/rules')]);
+  const toggle = (key, label, sub) => `<label><span class="grow">${label}<span class="meta" style="display:block">${sub}</span></span>
+    <span class="switch"><input type="checkbox" data-set="${key}" ${settings[key] === '1' ? 'checked' : ''}><span></span></span></label>`;
+
+  $app.innerHTML = `${pageHead('Settings', { back: ['Accounts', '#/accounts'] })}
+    <div class="section-title">Email alerts</div>
+    <section class="card"><div class="rows">
+      ${toggle('budgetAlerts', 'Budget alerts', 'At 80% of a budget and when you go over')}
+      ${toggle('largeTxAlerts', 'Large charges', 'When one purchase is over the amount below')}
+      <div><span class="grow">Large charge amount</span><input class="money-input" id="threshold" inputmode="decimal" value="${esc(settings.largeTxThreshold)}" aria-label="Large charge amount"></div>
+      ${toggle('weeklySummary', 'Weekly summary', 'Monday morning: last week, budgets, what\'s coming up')}
+      ${toggle('dailyDigest', 'Daily digest', 'Every morning: yesterday\'s spending')}
+      <div><span class="grow small ${email.configured ? 'sec' : 'neg'}">${email.configured ? 'Email is set up' : 'Email isn\'t set up yet: add RESEND_API_KEY and ALERT_EMAIL'}</span>
+        <button class="btn quiet" id="test-email">Send test</button></div>
+    </div></section>
+    <div style="margin-top:12px"><button class="btn secondary" id="weekly-now">Send this week's summary now</button></div>
+
+    <div class="section-title">Category rules</div>
+    <section class="card">${rules.length ? `<div class="rows">${rules.map((r) => `
+      <div><span class="grow ellipsis">${esc(nice(r.pattern))}<span class="meta" style="display:block">${dot(r.category)} ${esc(r.category)}</span></span><button class="btn danger" data-rule="${r.id}">Remove</button></div>`).join('')}</div>`
+      : '<div class="card-foot small muted" style="padding-top:16px">Rules appear here when you recategorize a purchase for a whole merchant</div>'}</section>
+
+    <div class="section-title">This device</div>
+    <section class="card"><div class="rows">
+      <button class="row" id="sync">${icon('sync')}<span class="grow">Sync now</span><span class="meta">${esc(ago(state.lastSync))}</span></button>
+      <button class="row neg" id="logout"><span class="grow">Sign out</span></button>
+    </div></section>
+    <p class="meta" style="text-align:center;margin-top:24px">Plaid ${esc(plaidEnv)}</p>`;
+
   $app.querySelectorAll('[data-set]').forEach((i) => (i.onchange = async () => {
     await api('/api/settings', { method: 'PUT', body: { [i.dataset.set]: i.checked ? '1' : '0' } }); toast('Saved');
   }));
+  $app.querySelectorAll('[data-rule]').forEach((b) => (b.onclick = async () => { await api(`/api/rules/${b.dataset.rule}`, { method: 'DELETE' }); renderSettings(); }));
   document.getElementById('threshold').onchange = async (e) => { await api('/api/settings', { method: 'PUT', body: { largeTxThreshold: e.target.value } }); toast('Saved'); };
   document.getElementById('test-email').onclick = async () => { try { await api('/api/test-email', { method: 'POST' }); toast('Test email sent'); } catch (e) { toast(e.message); } };
   document.getElementById('weekly-now').onclick = async () => { try { await api('/api/send-summary', { method: 'POST', body: { kind: 'weekly' } }); toast('Summary sent'); } catch (e) { toast(e.message); } };
@@ -386,24 +688,28 @@ async function renderAccounts() {
   document.getElementById('logout').onclick = () => { store.set('pw', null); renderLogin(); };
 }
 
-// ---------- router ----------
+// ================= router =================
 async function route() {
   if (!store.get('pw')) return renderLogin();
-  document.getElementById('tabs').hidden = false;
-  closeSheet();
+  closeSheet(true);
+  window.onresize = null;
   const [path, query] = (location.hash.slice(1) || '/').split('?');
   const params = new URLSearchParams(query || '');
-  const tab = path.startsWith('/activity') ? 'activity' : path.startsWith('/budgets') ? 'budgets' : path.startsWith('/accounts') ? 'accounts' : 'overview';
-  document.querySelectorAll('#tabs a').forEach((a) => a.classList.toggle('on', a.dataset.tab === tab));
   try {
     if (path === '/activity') await renderActivity(params);
     else if (path === '/budgets') await renderBudgets();
-    else if (path === '/accounts') await renderAccounts();
     else if (path === '/recurring') await renderRecurring();
+    else if (path === '/accounts') await renderAccounts();
+    else if (path === '/settings') await renderSettings();
     else await renderOverview();
     window.scrollTo(0, 0);
+    // page enter: restart the staggered fade and rise, then count figures up
+    $app.classList.remove('enter');
+    void $app.offsetWidth;
+    $app.classList.add('enter');
+    countUp();
   } catch (e) {
-    if (e.message !== 'Wrong password') $app.innerHTML = `<div class="card bad">${esc(e.message)}</div>`;
+    if (e.message !== 'Wrong password') $app.innerHTML = `<section class="card card-pad neg">${esc(e.message)}</section>`;
   }
 }
 
