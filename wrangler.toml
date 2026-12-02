@@ -11,8 +11,10 @@ run_worker_first = ["/api/*"]
 [[d1_databases]]
 binding = "DB"
 database_name = "budget"
-# Replace with the id printed by: npm run db:create
-database_id = "00000000-0000-0000-0000-000000000000"
+# Created with: wrangler d1 create budget
+database_id = "940142dc-8eb7-476c-8e43-9511a6b6788e"
+# Local development keeps its own copy under this id (wrangler dev and --local use it)
+preview_database_id = "00000000-0000-0000-0000-000000000000"
 
 [vars]
 PLAID_ENV = "production"      # sandbox | production

@@ -20,11 +20,12 @@ ROOT = Path(__file__).resolve().parent.parent
 
 
 def password_for(url):
+    # The deployed app uses the same APP_PASSWORD as .dev.vars (copied with `wrangler secret bulk`)
     dev = ROOT / ".dev.vars"
-    if ("127.0.0.1" in url or "localhost" in url) and dev.exists():
+    if dev.exists():
         for line in dev.read_text().splitlines():
             if line.startswith("APP_PASSWORD="):
-                return line.split("=", 1)[1]
+                return line.split("=", 1)[1].strip().strip('"')
     return getpass.getpass("App password: ")
 
 
@@ -32,7 +33,7 @@ def call(base, path, pw, body=None):
     req = urllib.request.Request(
         base.rstrip("/") + path,
         data=json.dumps(body or {}).encode(),
-        headers={"Authorization": f"Bearer {pw}", "Content-Type": "application/json"},
+        headers={"Authorization": f"Bearer {pw}", "Content-Type": "application/json", "User-Agent": "margin-import/1.0"},
         method="POST",
     )
     with urllib.request.urlopen(req, timeout=120) as r:
