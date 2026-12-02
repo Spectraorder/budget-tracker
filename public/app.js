@@ -363,6 +363,36 @@ function countUp(root = $app) {
   });
 }
 
+/**
+ * One budget on the Overview, as a hierarchy: the budget (name, amount, bar) on top,
+ * then what it covers in smaller rows. Living lists its groups; Bills lists its categories.
+ */
+function budgetBlock(b, ov) {
+  const groups = ov.groups.filter((g) => g.bucket === b.key);
+  const cats = groups.flatMap((g) => g.cats);
+  const kids = b.key === 'Bills'
+    ? cats.filter((c) => c.limit || c.spent).map((c) => ({ key: c.category, color: catColor(c.category), spent: c.spent, limit: c.limit }))
+    : groups.filter((g) => g.limit || g.spent);
+  const left = b.limit - b.spent;
+  const pct = Math.round((b.spent / b.limit) * 100);
+  const kidRow = (k) => {
+    const r = k.limit ? k.spent / k.limit : 0;
+    const over = k.limit && k.spent > k.limit;
+    return `<li><span class="dot" style="background:${k.color}"></span><span class="kname ellipsis">${esc(k.key)}</span>
+      <span class="kbar"><span style="width:${Math.min(r, 1) * 100}%;background:${over ? 'var(--neg)' : k.color}"></span></span>
+      <span class="knum"><b class="${over ? 'neg' : ''}">${fmt(k.spent)}</b> / ${fmt(k.limit || 0)}</span></li>`;
+  };
+  return `<a href="#/budgets" class="bblock">
+    <div class="bb-top">
+      <span class="bb-name"><span class="dot" style="background:${b.color}"></span>${esc(b.key)}</span>
+      <span class="bb-left ${left < 0 ? 'neg' : ''}">${fmt(Math.abs(left))} ${left < 0 ? 'over' : 'left'}</span>
+    </div>
+    <div class="bb-fig"><b>${fmt(b.spent)}</b><span> of ${fmt(b.limit)}</span><span class="bb-pct">${pct}%</span></div>
+    ${splitBar({ key: b.key, spent: b.spent, limit: b.limit, cats }, true)}
+    ${kids.length ? `<ul class="bb-kids">${kids.map(kidRow).join('')}</ul>` : ''}
+  </a>`;
+}
+
 /** A budget group row on the Overview: { key, color, spent, limit, cats } */
 function budgetRow(g, ov) {
   const pct = g.limit ? g.spent / g.limit : 0;
@@ -462,11 +492,8 @@ async function renderOverview() {
   const diff = ov.spent - ov.prevSpentToDate;
   const prevName = monthName(shiftMonth(ov.month, -1), { month: 'long' });
   const broken = ov.items.filter((i) => i.status !== 'ok');
-  // Bills and Living budgets first, then Living's groups with their automatic limits
-  const bucketRows = ov.buckets.filter((b) => b.limit).map((b) => ({
-    ...b, key: `${b.key} budget`, cats: ov.groups.filter((g) => g.bucket === b.key).flatMap((g) => g.cats),
-  }));
-  const budgeted = [...bucketRows, ...ov.groups.filter((g) => g.limit && g.bucket === 'Living')];
+  // Each budget (Bills, Living) is a parent block; what it covers is nested underneath
+  const budgeted = ov.buckets.filter((b) => b.limit);
   const other = ov.buckets.some((b) => b.limit) ? [] : ov.groups.filter((g) => g.spent > 0);
   const today = todayStr();
   const in30 = new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-CA');
@@ -496,7 +523,7 @@ async function renderOverview() {
 
         <section class="card">
           <div class="card-head"><h2>Budgets</h2><a href="#/budgets">${budgeted.length ? 'Edit' : 'Set up'}</a></div>
-          ${budgeted.length ? `<div class="rows">${budgeted.map((c) => budgetRow(c, ov)).join('')}</div>`
+          ${budgeted.length ? `<div class="bblocks">${budgeted.map((b) => budgetBlock(b, ov)).join('')}</div>`
             : `<div class="card-foot small sec">Set a Bills budget and a Living budget, and every category gets a limit automatically.</div>`}
           ${other.length ? `<div class="card-head" style="padding-top:20px"><h2 class="sec">${budgeted.length ? 'Not budgeted' : 'Spending by group'}</h2></div>
             <div class="rows">${other.map((c) => budgetRow(c, ov)).join('')}</div>` : ''}

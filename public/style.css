@@ -292,6 +292,33 @@ aside#side { display: none; }
 }
 .budget-row { display: block !important; }
 
+/* Overview budgets: budget on top, what it covers nested below */
+.bblocks { display: grid; }
+.bblock { display: block; padding: 16px 20px 20px; color: inherit; transition: background-color 150ms var(--ease); }
+.bblock + .bblock { border-top: 1px solid var(--line); }
+.bblock:hover { background: color-mix(in srgb, var(--raised) 50%, transparent); }
+.bb-top { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.bb-name { display: flex; align-items: center; gap: 8px; font-size: 17px; line-height: 24px; font-weight: 500; }
+.bb-name .dot { width: 10px; height: 10px; }
+.bb-left { font-size: 13px; color: var(--ink-2); white-space: nowrap; }
+.bb-fig { display: flex; align-items: baseline; gap: 4px; margin-top: 4px; font-family: var(--mono); font-variant-numeric: tabular-nums; }
+.bb-fig b { font-size: 22px; line-height: 28px; font-weight: 500; }
+.bb-fig span { font-size: 13px; color: var(--ink-3); }
+.bb-fig .bb-pct { margin-left: auto; color: var(--ink-2); }
+.bblock .split.thick { margin-top: 12px; }
+.bb-kids { list-style: none; margin: 16px 0 0 4px; padding: 0 0 0 16px; border-left: 1px solid var(--line-2); display: grid; gap: 12px; }
+.bb-kids li { display: grid; grid-template-columns: auto minmax(0, 1fr) 72px auto; align-items: center; gap: 8px; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.bb-kids .dot { width: 8px; height: 8px; }
+.kbar { height: 4px; border-radius: 2px; background: var(--raised); overflow: hidden; }
+.kbar span { display: block; height: 100%; border-radius: 2px; transform-origin: left; animation: grow 600ms var(--ease) 200ms both; }
+.knum { font-family: var(--mono); font-size: 12px; color: var(--ink-3); white-space: nowrap; text-align: right; min-width: 132px; }
+.knum b { font-weight: 500; color: var(--ink); }
+@media (max-width: 480px) {
+  .bb-kids li { grid-template-columns: auto minmax(0, 1fr) auto; }
+  .kbar { display: none; }
+  .knum { min-width: 0; }
+}
+
 /* ---------- split bar: a group's spending broken into its categories ---------- */
 .split { position: relative; height: 8px; border-radius: 4px; background: var(--raised); margin-top: 8px; overflow: visible; }
 .split.thick { height: 12px; border-radius: 6px; margin-top: 16px; }
