@@ -1158,7 +1158,9 @@ function activitySummary(el, sum, { showCats, onRange, onCat }) {
   // chart geometry, in real pixels of the card's width so text and bars keep their shape at any size
   const cs = getComputedStyle(el);
   const W = Math.max(240, el.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight));
-  const H = W < 480 ? 120 : 160; const padB = 20; const ih = H - padB - 6;
+  // with few bars each one gets its amount on top, so leave room above the tallest
+  const showValues = bins.length <= 14 && W / bins.length >= 40;
+  const H = W < 480 ? 120 : 160; const padB = 20; const padT = showValues ? 22 : 6; const ih = H - padB - padT;
   const bw = W / bins.length;
   const gap = Math.min(6, bw * 0.25);
   const barW = Math.max(1, Math.min(bw - gap, 48)); // a handful of bars stays slim instead of becoming blocks
@@ -1167,17 +1169,17 @@ function activitySummary(el, sum, { showCats, onRange, onCat }) {
     const h = b.v > 0 ? Math.max(2, (b.v / max) * ih) : 0;
     return `<g class="sbar ${b === peak && b.v > 0 ? 'peak' : ''}" data-i="${i}">
       <rect class="hit" x="${(i * bw).toFixed(1)}" y="0" width="${bw.toFixed(1)}" height="${H - padB}" fill="transparent"/>
-      ${h ? `<rect x="${(i * bw + (bw - barW) / 2).toFixed(1)}" y="${(6 + ih - h).toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(4, barW / 2).toFixed(1)}"/>` : ''}
+      ${h ? `<rect x="${(i * bw + (bw - barW) / 2).toFixed(1)}" y="${(padT + ih - h).toFixed(1)}" width="${barW.toFixed(1)}" height="${h.toFixed(1)}" rx="${Math.min(4, barW / 2).toFixed(1)}"/>` : ''}
     </g>`;
   }).join('');
-  const avgY = 6 + ih - (avgPer / max) * ih;
+  const avgY = padT + ih - (avgPer / max) * ih;
   // a short range labels every bar (with the weekday) and shows each amount; longer ones label the ends and middle
   const few = bins.length <= 14;
   const ticks = few ? bins.map((_, i) => i) : [0, Math.floor((bins.length - 1) / 2), bins.length - 1].filter((v, i, a) => a.indexOf(v) === i);
   const tickLabel = (b) => (unit === 'month' ? monthName(b.key, { month: 'short', year: '2-digit' })
     : few && unit === 'day' && bw >= 44 ? `${new Date(`${b.start}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short' })} ${Number(b.start.slice(8))}`
       : few && bw < 44 ? String(Number(b.start.slice(8))) : shortDay(b.start));
-  const values = few && bw >= 40 ? bins.map((b, i) => (b.v > 0 ? `<text class="v" x="${(i * bw + bw / 2).toFixed(1)}" y="${Math.max(12, 6 + ih - Math.max(2, (b.v / max) * ih) - 6).toFixed(1)}" text-anchor="middle">${esc(fmtShort(b.v))}</text>` : '')).join('') : '';
+  const values = showValues ? bins.map((b, i) => (b.v > 0 ? `<text class="v" x="${(i * bw + bw / 2).toFixed(1)}" y="${(padT + ih - Math.max(2, (b.v / max) * ih) - 7).toFixed(1)}" text-anchor="middle">${esc(fmtShort(b.v))}</text>` : '')).join('') : '';
   // each date sits centered under its bar, nudged inward only if it would run past the edge
   const labels = ticks.map((i) => {
     const text = tickLabel(bins[i]);
@@ -1198,7 +1200,7 @@ function activitySummary(el, sum, { showCats, onRange, onCat }) {
     </div>
     <div class="as-chart" style="height:${H}px">
       <svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="${esc(`${useIn ? 'Money in' : 'Spending'} by ${unit}, highest ${fmt(peak.v)} on ${binLabel(peak)}`)}">
-        <line x1="0" x2="${W}" y1="${6 + ih}" y2="${6 + ih}" stroke="var(--line)"/>
+        <line x1="0" x2="${W}" y1="${padT + ih}" y2="${padT + ih}" stroke="var(--line)"/>
         ${avgPer > 0 ? `<line class="avg" x1="0" x2="${W}" y1="${avgY.toFixed(1)}" y2="${avgY.toFixed(1)}"/>` : ''}
         ${bars}
         <g class="as-labels" aria-hidden="true">${labels}${values}</g>
@@ -1896,16 +1898,16 @@ function invRow(t) {
 // Monthly deposits (and dividends on top), drawn at the card's real width
 function drawInvChart(el, months) {
   if (!months.length) { el.innerHTML = '<div class="card-foot small muted">No deposits yet</div>'; return; }
-  const W = Math.max(240, el.clientWidth - 40); const H = 150; const padB = 22; const ih = H - padB - 8;
+  const W = Math.max(240, el.clientWidth - 40); const H = 164; const padB = 22; const padT = 22; const ih = H - padB - padT; // room above the tallest bar for its amount
   const max = Math.max(...months.map((m) => m.deposits + m.dividends), 1);
   const bw = W / months.length; const barW = Math.min(bw - Math.min(8, bw * 0.3), 44);
-  let g = `<line x1="0" x2="${W}" y1="${8 + ih}" y2="${8 + ih}" stroke="var(--line)"/>`;
+  let g = `<line x1="0" x2="${W}" y1="${padT + ih}" y2="${padT + ih}" stroke="var(--line)"/>`;
   months.forEach((m, i) => {
     const x = i * bw + (bw - barW) / 2;
     const hd = (m.deposits / max) * ih; const hv = Math.max(m.dividends > 0 ? 2 : 0, (m.dividends / max) * ih);
-    if (hd) g += `<rect x="${x.toFixed(1)}" y="${(8 + ih - hd).toFixed(1)}" width="${barW.toFixed(1)}" height="${hd.toFixed(1)}" rx="3" fill="var(--accent)"><title>${esc(monthName(m.month))}: ${fmt(m.deposits)} deposited</title></rect>`;
-    if (hv) g += `<rect x="${x.toFixed(1)}" y="${(8 + ih - hd - hv - 1).toFixed(1)}" width="${barW.toFixed(1)}" height="${hv.toFixed(1)}" rx="1.5" fill="var(--pos)"><title>${esc(monthName(m.month))}: ${fmt(m.dividends)} in dividends</title></rect>`;
-    if (m.deposits) g += `<text class="v" x="${(x + barW / 2).toFixed(1)}" y="${(8 + ih - hd - hv - 6).toFixed(1)}" text-anchor="middle">${esc(fmtShort(m.deposits))}</text>`;
+    if (hd) g += `<rect x="${x.toFixed(1)}" y="${(padT + ih - hd).toFixed(1)}" width="${barW.toFixed(1)}" height="${hd.toFixed(1)}" rx="3" fill="var(--accent)"><title>${esc(monthName(m.month))}: ${fmt(m.deposits)} deposited</title></rect>`;
+    if (hv) g += `<rect x="${x.toFixed(1)}" y="${(padT + ih - hd - hv - 1).toFixed(1)}" width="${barW.toFixed(1)}" height="${hv.toFixed(1)}" rx="1.5" fill="var(--pos)"><title>${esc(monthName(m.month))}: ${fmt(m.dividends)} in dividends</title></rect>`;
+    if (m.deposits) g += `<text class="v" x="${(x + barW / 2).toFixed(1)}" y="${(padT + ih - hd - hv - 6).toFixed(1)}" text-anchor="middle">${esc(fmtShort(m.deposits))}</text>`;
     g += `<text x="${(x + barW / 2).toFixed(1)}" y="${H - 4}" text-anchor="middle">${esc(monthName(m.month, { month: 'short' }))}</text>`;
   });
   el.innerHTML = `<svg width="${W}" height="${H}" viewBox="0 0 ${W} ${H}" role="img" aria-label="Money added each month">${g}</svg>`;
