@@ -263,7 +263,7 @@ function incomeCard(ov) {
  * The Overview's month control: arrows around a big month button that opens the picker,
  * with the dates covered underneath, and a way back to this month.
  */
-function monthBar(ov) {
+function monthBar(ov, eyebrow = "") {
   const mShort = monthName(ov.month, { month: 'short' });
   const left = ov.daysInMonth - ov.dayNum;
   const range = ov.isCurrent
@@ -272,6 +272,7 @@ function monthBar(ov) {
   return `<header class="month-bar">
     <button class="icon-btn mb-arrow" data-m="-1" aria-label="Previous month">${icon('left')}</button>
     <button class="mb-title" id="month-pick" aria-haspopup="dialog" aria-label="${esc(monthName(ov.month))}, pick a month">
+      ${eyebrow ? `<span class="mb-eyebrow">${esc(eyebrow)}</span>` : ""}
       <span class="mb-month"><h1>${esc(monthName(ov.month))}</h1>${icon('chevron', 'chev')}</span>
       <span class="mb-range">${esc(range)}</span>
     </button>
@@ -1338,10 +1339,18 @@ function editTx(t, cats, done) {
 // ================= budgets =================
 async function renderBudgets() {
   renderNav('budgets');
-  const ov = await api('/api/overview');
+  const ov = await api(`/api/overview${state.month ? `?month=${state.month}` : ''}`);
   state.lastSync = ov.lastSync;
   renderNav('budgets');
   const COVERS = { Bills: 'Rent, utilities, subscriptions, loans', Living: 'Food, shopping, getting around, fun and the rest' };
+  const monthShort = monthName(ov.month, { month: 'long' });
+  // where this month's amount comes from: set for this month, carried over from an earlier one, or the starting budget
+  const sinceNote = (key) => {
+    const s = ov.budgetSince?.[key];
+    if (s === ov.month) return `Set for ${esc(monthShort)}, and used for later months too`;
+    if (s) return `Carried over from ${esc(monthName(s))}. Saving sets it from ${esc(monthShort)} on`;
+    return `Your starting budget. Saving sets it from ${esc(monthShort)} on`;
+  };
 
   const statusOf = (s, lim) => (!lim ? 'none' : s >= lim ? 'over' : 'ok');
   const words = (s, lim) => {
@@ -1383,9 +1392,10 @@ async function renderBudgets() {
         <div class="meta" style="margin:2px 0 8px">${COVERS[b.key]}</div>
         <div class="gcard-fig"><b class="num">${fmt(b.spent)}</b> <span class="sec">spent${b.limit ? ` of ${fmt(b.limit)}` : ' this month'}</span></div>
         ${words(b.spent, b.limit)}
-        <label class="limit-field" style="margin-top:16px"><span class="limit-label">Monthly budget</span>
-          <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="bucket:${esc(b.key)}" inputmode="decimal" placeholder="${Math.round(b.average) || 0}" value="${b.limit || ''}" aria-label="${esc(b.key)} monthly budget in dollars"></span></label>
-        <div class="meta" style="margin-top:8px">${b.average ? `Usually ${fmt(b.average)} a month · <button type="button" class="link-btn" data-use-avg="${esc(b.key)}" data-avg="${Math.ceil(b.average / 10) * 10}">use this</button>` : 'No spending in the last 3 months'}</div>
+        <label class="limit-field" style="margin-top:16px"><span class="limit-label">Budget for ${esc(monthShort)}</span>
+          <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="bucket:${esc(b.key)}" inputmode="decimal" placeholder="${Math.round(b.average) || 0}" value="${b.limit || ''}" aria-label="${esc(b.key)} budget for ${esc(monthName(ov.month))} in dollars"></span></label>
+        <div class="meta since">${sinceNote(`bucket:${b.key}`)}</div>
+        <div class="meta" style="margin-top:4px">${b.average ? `Usually ${fmt(b.average)} a month · <button type="button" class="link-btn" data-use-avg="${esc(b.key)}" data-avg="${Math.ceil(b.average / 10) * 10}">use this</button>` : 'No spending in the 3 months before'}</div>
       </div>
     </section>`;
   };
@@ -1412,8 +1422,9 @@ async function renderBudgets() {
   const bills = ov.groups.filter((g) => g.bucket === 'Bills');
   const living = ov.groups.filter((g) => g.bucket === 'Living');
 
-  $app.innerHTML = `${pageHead('Budgets', { sub: `${esc(monthName(ov.month))} · day ${ov.dayNum} of ${ov.daysInMonth}` })}
+  $app.innerHTML = `${monthBar(ov, 'Budgets')}
     <div class="buckets">${ov.buckets.map(bucketCard).join('')}</div>
+    ${budgetIncomeCard(ov)}
     <p class="auto-note">${icon('budgets')}<span>${anyLimit
       ? 'Category limits are set for you: each one gets a share of its budget in proportion to what you usually spend there.'
       : 'Set your Living and Bills budgets above. Every category below then gets its own limit automatically, based on what you usually spend.'}</span></p>
@@ -1434,10 +1445,43 @@ async function renderBudgets() {
   }));
   document.getElementById('discard').onclick = () => route();
   document.getElementById('save').onclick = async () => {
-    const body = {};
+    // saved for this month; later months follow unless they have their own
+    const body = { month: ov.month };
     $app.querySelectorAll('input[data-b]').forEach((i) => (body[i.dataset.b] = i.value ? Number(i.value) : 0));
-    try { await api('/api/budgets', { method: 'PUT', body }); toast('Budgets saved'); route(); } catch (e) { toast(e.message); }
+    try { await api('/api/budgets', { method: 'PUT', body }); toast(`Saved for ${monthName(ov.month)} on`); route(); } catch (e) { toast(e.message); }
   };
+  // month control, same as the Overview
+  const goMonth = (m) => { state.month = m; renderBudgets(); };
+  $app.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => goMonth(shiftMonth(ov.month, Number(b.dataset.m)))));
+  document.getElementById('this-month')?.addEventListener('click', () => goMonth(null));
+  document.getElementById('month-pick').onclick = (e) => openMonthPicker(e.currentTarget, ov.month, goMonth);
+}
+
+/** Budgets page: what came in this month against what's budgeted, and what's left unplanned. */
+function budgetIncomeCard(ov) {
+  const living = ov.buckets.find((b) => b.key === 'Living')?.limit || 0;
+  const bills = ov.buckets.find((b) => b.key === 'Bills')?.limit || 0;
+  const budgeted = living + bills;
+  // a month still in progress may not have every paycheck yet, so compare with the usual too
+  const earned = ov.income;
+  const basis = Math.max(earned, ov.isCurrent ? ov.avgIncome : 0);
+  const scale = Math.max(basis, budgeted, 1);
+  const free = basis - budgeted;
+  const seg = (v, color, label) => (v > 0 ? `<span style="width:${(v / scale) * 100}%;background:${color}" title="${esc(label)} ${fmt(v)}"></span>` : '');
+  return `<section class="card bud-income">
+    <div class="bi-figs">
+      <div><div class="small sec">Earned in ${esc(monthName(ov.month, { month: 'long' }))}</div><div class="bi-fig num pos">${fmt(earned)}</div>
+        ${ov.isCurrent && ov.avgIncome ? `<div class="meta">Usually ${fmt(ov.avgIncome)} a month</div>` : ''}</div>
+      <div><div class="small sec">Budgeted</div><div class="bi-fig num">${fmt(budgeted)}</div>
+        <div class="meta">Living ${fmt(living)} · Bills ${fmt(bills)}</div></div>
+      <div><div class="small sec">${free >= 0 ? 'Left to save' : 'Budgets exceed income by'}</div><div class="bi-fig num ${free >= 0 ? '' : 'neg'}">${fmt(Math.abs(free))}</div>
+        <div class="meta">${basis ? `${Math.round((budgeted / basis) * 100)}% of ${earned >= basis ? 'income' : 'usual income'} is budgeted` : 'No income recorded'}</div></div>
+    </div>
+    <div class="bi-bar" role="img" aria-label="Living ${fmt(living)} and Bills ${fmt(bills)} out of ${fmt(basis)} income">
+      ${seg(living, '#7c9cff', 'Living')}${seg(bills, '#c9a24a', 'Bills')}${seg(free, 'color-mix(in srgb, var(--pos) 55%, transparent)', 'Left to save')}
+    </div>
+    <div class="bi-key small sec"><span><i style="background:#7c9cff"></i>Living</span><span><i style="background:#c9a24a"></i>Bills</span>${free > 0 ? '<span><i style="background:color-mix(in srgb, var(--pos) 55%, transparent)"></i>Left to save</span>' : ''}</div>
+  </section>`;
 }
 
 // ================= accounts =================

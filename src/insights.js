@@ -1,4 +1,4 @@
-import { all, first, localDate, monthOf, addMonths, daysInMonth, LOGO_SQL, PREFS_JOIN } from './db.js';
+import { all, first, localDate, monthOf, addMonths, daysInMonth, budgetsFor, LOGO_SQL, PREFS_JOIN } from './db.js';
 import { NON_SPEND, GROUPS, BUCKETS, allocate } from './categories.js';
 
 // Spending = card/bank transactions on visible accounts, excluding income and transfers.
@@ -49,7 +49,7 @@ export async function overview(env, month) {
 
   const [byCat, budgets, prevToDate, cumulative, prevCumulative, merchants, nw, items] = await Promise.all([
     spendByCategory(db, `${month}-01`, `${month}-31`),
-    all(db, 'SELECT category, monthly_limit FROM budgets WHERE monthly_limit > 0'),
+    budgetsFor(db, month),
     spendByCategory(db, `${prev}-01`, `${prev}-${String(Math.min(dayNum, daysInMonth(prev))).padStart(2, '0')}`),
     dailySpend(db, month),
     dailySpend(db, prev),
@@ -75,13 +75,13 @@ export async function overview(env, month) {
                WHERE ${INCOME_WHERE} AND t.date >= ? AND t.date <= ?`, `${addMonths(month, -3)}-01`, `${prev}-31`),
   ]);
 
-  const limits = Object.fromEntries(budgets.map((b) => [b.category, b.monthly_limit]));
+  const { limits, since } = budgets;
   const categories = byCat.map((c) => ({ ...c }));
   const spent = round(byCat.reduce((s, c) => s + c.spent, 0));
-  const averages = await categoryAverages(env);
+  const averages = await categoryAverages(env, month);
   const { groups, buckets, totalBudget } = budgetModel(byCat, limits, averages);
   return {
-    month, today, isCurrent, dayNum, daysInMonth: daysInMonth(month),
+    month, today, isCurrent, dayNum, daysInMonth: daysInMonth(month), budgetSince: since,
     spent, totalBudget, groups, buckets, income: round(incomeSources.reduce((s, r) => s + r.amount, 0)),
     prevSpentToDate: round(prevToDate.reduce((s, c) => s + c.spent, 0)),
     categories, cumulative: isCurrent ? cumulative.slice(0, dayNum) : cumulative, prevCumulative,
@@ -133,8 +133,9 @@ export async function monthlyTotals(env) {
 }
 
 // Average monthly spend per category over the last 3 full months, to help set budgets.
-export async function categoryAverages(env) {
-  const thisMonth = monthOf(localDate(env));
+export async function categoryAverages(env, month) {
+  // the 3 full months before the month being looked at (this month by default)
+  const thisMonth = month || monthOf(localDate(env));
   const from = `${addMonths(thisMonth, -3)}-01`;
   const to = `${addMonths(thisMonth, -1)}-31`;
   const rows = await spendByCategory(env.DB, from, to);

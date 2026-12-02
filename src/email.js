@@ -1,4 +1,4 @@
-import { all, first, getSettings, localDate, monthOf, nowIso } from './db.js';
+import { all, first, getSettings, localDate, monthOf, nowIso, budgetsFor } from './db.js';
 import { overview, spendByCategory, recurring, budgetModel } from './insights.js';
 
 const money = (n) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
@@ -50,7 +50,8 @@ export async function checkAlerts(env, added) {
 
   if (s.budgetAlerts === '1') {
     const month = monthOf(localDate(env));
-    const budgets = await all(db, 'SELECT category, monthly_limit FROM budgets WHERE monthly_limit > 0');
+    // the budgets in effect this month (a month can have its own)
+    const budgets = Object.entries((await budgetsFor(db, month)).limits).map(([category, monthly_limit]) => ({ category, monthly_limit }));
     const byCat = await spendByCategory(db, `${month}-01`, `${month}-31`);
     // spent per budget key: 'bucket:Bills', 'bucket:Living'
     const spent = {};

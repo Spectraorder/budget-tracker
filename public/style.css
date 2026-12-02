@@ -643,6 +643,21 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .mb-month h1 { margin: 0; font-size: 28px; line-height: 32px; font-weight: 500; letter-spacing: -0.01em; white-space: nowrap; }
 .mb-month .chev { width: 20px; height: 20px; color: var(--ink-3); transition: transform 180ms var(--ease); }
 .mb-title[aria-expanded="true"] .chev { transform: rotate(180deg); }
+.mb-eyebrow { font-size: 13px; line-height: 16px; font-weight: 500; color: var(--ink-3); }
+.since { margin-top: 8px; color: var(--ink-2); }
+
+/* Budgets page: income against what's budgeted */
+.bud-income { padding: 20px; margin-bottom: 8px; }
+.bi-figs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; }
+.bi-fig { font-family: var(--mono); font-size: 22px; line-height: 28px; font-weight: 500; margin: 2px 0; font-variant-numeric: tabular-nums; }
+.bi-bar { display: flex; height: 12px; border-radius: 6px; overflow: hidden; background: var(--raised); margin-top: 16px; }
+.bi-bar span { height: 100%; }
+.bi-bar span + span { box-shadow: -1.5px 0 0 var(--card); }
+.bi-key { display: flex; flex-wrap: wrap; gap: 4px 16px; margin-top: 8px; }
+.bi-key span { display: inline-flex; align-items: center; gap: 6px; }
+.bi-key i { width: 10px; height: 10px; border-radius: 3px; display: inline-block; }
+@media (max-width: 600px) { .bi-figs { grid-template-columns: minmax(0, 1fr); gap: 12px; } }
+
 .mb-range { font-size: 13px; line-height: 18px; color: var(--ink-2); font-variant-numeric: tabular-nums; }
 .mb-arrow { flex: none; }
 .mb-arrow[data-m="1"] { margin-right: auto; }

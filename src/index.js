@@ -1,4 +1,4 @@
-import { ensureSchema, all, first, getSettings, DEFAULT_SETTINGS, nowIso, batchChunks, localDate, LOGO_SQL, PREFS_JOIN } from './db.js';
+import { ensureSchema, all, first, getSettings, DEFAULT_SETTINGS, nowIso, batchChunks, localDate, monthOf, budgetsFor, LOGO_SQL, PREFS_JOIN } from './db.js';
 import { plaid } from './plaid.js';
 import { syncAll, syncItem, getItem } from './sync.js';
 import { overview, recurring, categoryAverages, netWorth, monthlyTotals } from './insights.js';
@@ -128,25 +128,34 @@ route('PUT', '/api/merchant-logo', async (env, req) => {
 });
 
 // ---------- Budgets ----------
-route('GET', '/api/budgets', async (env) => ({
+const monthOfParam = (url) => (/^\d{4}-\d{2}$/.test(url.searchParams.get('month') || '') ? url.searchParams.get('month') : null);
+
+route('GET', '/api/budgets', async (env, req, url) => ({
   categories: CATEGORIES.filter((c) => !NON_SPEND.includes(c)),
   // budgets and the groups inside them, so Activity can filter by "Living" or "Food"
   buckets: BUCKETS.map((b) => ({ key: b.key, color: b.color, cats: GROUPS.filter((g) => g.bucket === b.key).flatMap((g) => g.cats) })),
   groups: GROUPS.map((g) => ({ key: g.key, bucket: g.bucket, color: g.color, cats: g.cats })),
   // keys: 'bucket:Bills' and 'bucket:Living'; category limits are derived from these
-  budgets: Object.fromEntries((await all(env.DB, 'SELECT category, monthly_limit FROM budgets')).map((b) => [b.category, b.monthly_limit])),
-  averages: await categoryAverages(env),
+  budgets: (await budgetsFor(env.DB, monthOfParam(url) || monthOf(localDate(env)))).limits,
+  averages: await categoryAverages(env, monthOfParam(url)),
 }));
 
+// Save budgets. With { month }, they apply to that month and every later one until a later month has
+// its own; without it, they replace the starting budgets.
 route('PUT', '/api/budgets', async (env, req) => {
   const body = await req.json();
+  const month = /^\d{4}-\d{2}$/.test(body.month || '') ? body.month : null;
   const stmts = [];
   for (const [category, limit] of Object.entries(body)) {
     if (!BUDGET_KEYS.includes(category)) continue;
-    const n = Number(limit);
-    stmts.push(n > 0
-      ? env.DB.prepare('INSERT OR REPLACE INTO budgets (category, monthly_limit) VALUES (?, ?)').bind(category, n)
-      : env.DB.prepare('DELETE FROM budgets WHERE category=?').bind(category));
+    const n = Math.max(0, Number(limit) || 0);
+    if (month) {
+      stmts.push(env.DB.prepare('INSERT OR REPLACE INTO budget_months (month, category, monthly_limit) VALUES (?, ?, ?)').bind(month, category, n));
+    } else {
+      stmts.push(n > 0
+        ? env.DB.prepare('INSERT OR REPLACE INTO budgets (category, monthly_limit) VALUES (?, ?)').bind(category, n)
+        : env.DB.prepare('DELETE FROM budgets WHERE category=?').bind(category));
+    }
   }
   if (stmts.length) await env.DB.batch(stmts);
   return { ok: true };

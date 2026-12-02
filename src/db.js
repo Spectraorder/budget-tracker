@@ -14,7 +14,11 @@ const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS holdings (
     account_id TEXT, security_id TEXT, symbol TEXT, name TEXT, quantity REAL, value REAL,
     PRIMARY KEY (account_id, security_id))`,
+  // The starting budgets, used for any month before you set one for a specific month
   `CREATE TABLE IF NOT EXISTS budgets (category TEXT PRIMARY KEY, monthly_limit REAL)`,
+  // Budgets set for a month: they apply to that month and every later one, until a later month has its own.
+  // monthly_limit 0 means "no budget" from that month on.
+  `CREATE TABLE IF NOT EXISTS budget_months (month TEXT NOT NULL, category TEXT NOT NULL, monthly_limit REAL, PRIMARY KEY (month, category))`,
   `CREATE TABLE IF NOT EXISTS rules (id INTEGER PRIMARY KEY AUTOINCREMENT, pattern TEXT UNIQUE, category TEXT)`,
   `CREATE TABLE IF NOT EXISTS alerts_sent (key TEXT PRIMARY KEY, sent_at TEXT)`,
   `CREATE TABLE IF NOT EXISTS settings (key TEXT PRIMARY KEY, value TEXT)`,
@@ -34,6 +38,23 @@ export const PREFS_JOIN = `LEFT JOIN merchant_prefs p ON p.merchant = t.merchant
 
 // Monthly budgets a new install starts with
 export const DEFAULT_BUDGETS = { 'bucket:Bills': 1500, 'bucket:Living': 1000 };
+
+/**
+ * The budgets in effect for a month: the latest month-specific value at or before it,
+ * else the starting budget. since[key] is the month that value was set for (null = starting budget).
+ */
+export async function budgetsFor(db, month) {
+  const base = await all(db, 'SELECT category, monthly_limit FROM budgets');
+  const set = await all(db,
+    `SELECT bm.category, bm.monthly_limit, bm.month FROM budget_months bm
+     WHERE bm.month = (SELECT MAX(month) FROM budget_months WHERE category = bm.category AND month <= ?)`, month);
+  const limits = {};
+  const since = {};
+  for (const b of base) { limits[b.category] = b.monthly_limit; since[b.category] = null; }
+  for (const b of set) { limits[b.category] = b.monthly_limit; since[b.category] = b.month; }
+  for (const k of Object.keys(limits)) if (!(limits[k] > 0)) delete limits[k];
+  return { limits, since };
+}
 
 let ready = false;
 export async function ensureSchema(db) {
