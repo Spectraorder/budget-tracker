@@ -875,15 +875,11 @@ document.addEventListener('visibilitychange', () => { if (!document.hidden) auto
 setInterval(autoSync, 5 * 60 * 1000);
 setInterval(paintSync, 60 * 1000); // keep "5 min ago" current
 
-// The Activity tab (sidebar or tab bar) always opens the default view: every category, all time,
-// most recent, no search, even when you're already on Activity. Links from elsewhere
-// (a budget, a merchant) keep their own filters.
+// The Activity tab (sidebar or tab bar) always opens the default view: plain #/activity carries no
+// filters. Already there with nothing in the URL but a half-typed search: render it fresh.
 document.addEventListener('click', (e) => {
   const a = e.target.closest?.('#side a[href="#/activity"], #tabs a[href="#/activity"], .hub-menu a[href="#/activity"]');
-  if (!a) return;
-  state.cat = ''; state.q = ''; state.sort = 'recent';
-  state.range = { key: 'all', label: 'All time' };
-  if (location.hash === '#/activity') { e.preventDefault(); route(); }
+  if (a && location.hash === '#/activity') { e.preventDefault(); route(); }
 });
 
 // Card border light: tell the hovered card where the mouse is (one listener for the whole app)
@@ -1081,8 +1077,39 @@ const SORTS = [
   { key: 'high', label: 'Highest amount' },
   { key: 'low', label: 'Lowest amount' },
 ];
-state.range = { key: 'all', label: 'All time' };
+const ALL_TIME = { key: 'all', label: 'All time' };
+state.range = ALL_TIME;
 state.sort = 'recent';
+
+// The URL is the Activity view: every filter lives in the hash, so each change is its own page
+// in history (Back and Forward step through them) and any view can be bookmarked.
+//   cat=Dining | bucket:Living | group:Food   month=2026-08 | dates=30d | from=…&to=…
+//   sort=high   q=uber   merchant=Staples
+const monthEnd = (m) => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo, 0)).toISOString().slice(0, 10); };
+const isDay = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
+function rangeFromParams(p) {
+  const month = p.get('month');
+  if (/^\d{4}-\d{2}$/.test(month || '')) return { key: 'month', from: `${month}-01`, to: `${month}-31`, label: monthName(month) };
+  const from = p.get('from');
+  const to = isDay(p.get('to')) ? p.get('to') : from;
+  if (isDay(from)) return { key: 'custom', from, to, label: from === to ? shortDay(from) : `${shortDay(from)} – ${shortDay(to)}` };
+  const preset = DATE_PRESETS.find((d) => d.key === p.get('dates'));
+  return preset ? { key: preset.key, label: preset.label } : ALL_TIME;
+}
+function activityHash({ merchant, cat, range, sort, q }) {
+  const p = new URLSearchParams();
+  if (merchant) p.set('merchant', merchant);
+  if (cat) p.set('cat', cat);
+  const m = range.from?.slice(0, 7);
+  // a range covering one whole calendar month is written as that month
+  if (range.key === 'month' || (range.key === 'custom' && range.from === `${m}-01` && (range.to === monthEnd(m) || range.to === `${m}-31`))) p.set('month', m);
+  else if (range.key === 'custom') { p.set('from', range.from); if (range.to !== range.from) p.set('to', range.to); }
+  else if (range.key !== 'all') p.set('dates', range.key);
+  if (sort && sort !== 'recent') p.set('sort', sort);
+  if (q && !merchant) p.set('q', q);
+  const s = p.toString();
+  return `#/activity${s ? `?${s}` : ''}`;
+}
 
 function rangeQuery() {
   const r = state.range;
@@ -1091,10 +1118,11 @@ function rangeQuery() {
 }
 
 async function renderActivity(params) {
-  if (params.has('cat')) state.cat = params.get('cat') || '';
-  // Coming from a budget or chart for one month: show just that month
-  const month = params.get('month');
-  if (month) state.range = { key: 'month', from: `${month}-01`, to: `${month}-31`, label: monthName(month) };
+  // Everything comes from the URL; anything it leaves out is the default
+  state.cat = params.get('cat') || '';
+  state.range = rangeFromParams(params);
+  state.sort = SORTS.some((s) => s.key === params.get('sort')) ? params.get('sort') : 'recent';
+  state.q = params.get('q') || '';
   const merchant = params.get('merchant');
   renderNav('activity');
   const { categories, buckets, groups } = await api('/api/budgets');
@@ -1192,7 +1220,13 @@ async function renderActivity(params) {
     if (hasMore) document.getElementById('loadmore').onclick = () => load(false);
   };
 
-  const rerender = () => { location.hash = merchant ? `#/activity?merchant=${encodeURIComponent(merchant)}` : '#/activity'; renderActivity(new URLSearchParams(merchant ? { merchant } : {})); };
+  // A filter change is a new page in history: the hashchange renders it
+  const currentHash = () => activityHash({ merchant, cat: state.cat, range: state.range, sort: state.sort, q: state.q });
+  const rerender = () => {
+    const before = location.hash;
+    location.hash = currentHash();
+    if (location.hash === before) route(); // same view picked again: no hashchange, render anyway
+  };
   document.getElementById('list').onclick = (e) => {
     const b = e.target.closest('[data-id]');
     if (b) editTx(rowsById[b.dataset.id], all, () => load(true));
@@ -1207,7 +1241,12 @@ async function renderActivity(params) {
       onPick: (v) => { state.cat = v; rerender(); },
     });
     let timer;
-    document.getElementById('q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => { state.q = e.target.value.trim(); load(true); }, 250); };
+    document.getElementById('q').oninput = (e) => { clearTimeout(timer); timer = setTimeout(() => {
+      state.q = e.target.value.trim();
+      // typing updates the URL in place instead of adding a page per keystroke
+      history.replaceState(history.state, '', currentHash());
+      load(true);
+    }, 250); };
   }
   document.getElementById('datebtn').onclick = (e) => openMenu(e.currentTarget, {
     title: 'Dates', selected: state.range.key,
