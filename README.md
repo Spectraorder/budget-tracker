@@ -42,6 +42,13 @@ plaid-test/        the original card-link test (local only)
 
 Amounts follow Plaid: **positive means money out** and negative means money in (refunds, payments, income). Spending leaves out the `Income` and `Transfer` categories, so card payments and transfers between your own accounts are not double counted.
 
+Transfers that are really spending do count, in the Living budget. Zelle, Venmo and other payments with people go under **Zelle & Venmo**, in both directions, so what friends pay you back offsets what you spent. Cash withdrawals and wires out go under **Other**. These stay in `Transfer` and don't count:
+
+- card payments
+- moves between your own accounts
+- brokerage transfers such as Fidelity
+- deposits and wires coming in
+
 ## Tools
 
 Nothing is installed system-wide. [uv](https://docs.astral.sh/uv/) provides Python, and uv's `nodejs-wheel` package provides Node.js for Cloudflare's `wrangler`.

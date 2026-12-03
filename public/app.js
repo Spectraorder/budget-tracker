@@ -63,7 +63,8 @@ const CAT_COLORS = {
   Dining: '#d38a3a', Groceries: '#6b9e5e', Shopping: '#c0628f', Transport: '#4f8fbf', Travel: '#3a9c9c',
   Entertainment: '#8c74c9', Subscriptions: '#6d7fd4', 'Bills & Utilities': '#b8962f', Housing: '#94735a',
   Health: '#d0645d', 'Personal Care': '#c486b3', Education: '#5f927a', Services: '#7f8791', Home: '#a6805e',
-  'Gifts & Charity': '#cf8080', Loans: '#7c7c8c', Fees: '#b25a5a', Other: '#8d8d8d', Income: '#3fa877', Transfer: '#a2a6ad',
+  'Gifts & Charity': '#cf8080', Loans: '#7c7c8c', Fees: '#b25a5a', Other: '#8d8d8d', 'Zelle & Venmo': '#4f9e8f',
+  Income: '#3fa877', Transfer: '#a2a6ad',
 };
 const catColor = (c) => CAT_COLORS[c] || '#8d8d8d';
 const dot = (c) => `<span class="dot" style="background:${catColor(c)}"></span>`;
@@ -94,6 +95,7 @@ const CAT_ICONS = {
   Loans: '<path d="M3 22h18"/><path d="M6 18v-7"/><path d="M10 18v-7"/><path d="M14 18v-7"/><path d="M18 18v-7"/><path d="M12 2 20 7H4z"/>',
   Fees: '<path d="M19 5 5 19"/><circle cx="6.5" cy="6.5" r="2.5"/><circle cx="17.5" cy="17.5" r="2.5"/>',
   Income: '<circle cx="12" cy="12" r="10"/><path d="M16 8h-6a2 2 0 1 0 0 4h4a2 2 0 1 1 0 4H8"/><path d="M12 18V6"/>', // a paycheck: dollar in a circle
+  'Zelle & Venmo': '<path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/><path d="M22 21v-2a4 4 0 0 0-3-3.87"/><path d="M16 3.13a4 4 0 0 1 0 7.75"/>', // people
   Transfer: '<path d="M8 3 4 7l4 4"/><path d="M4 7h16"/><path d="m16 21 4-4-4-4"/><path d="M20 17H4"/>',
   Other: '<circle cx="12" cy="12" r="1"/><circle cx="19" cy="12" r="1"/><circle cx="5" cy="12" r="1"/>',
 };

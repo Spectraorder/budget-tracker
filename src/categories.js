@@ -1,8 +1,10 @@
 export const CATEGORIES = [
   'Dining', 'Groceries', 'Shopping', 'Transport', 'Travel', 'Entertainment', 'Subscriptions',
   'Bills & Utilities', 'Housing', 'Health', 'Personal Care', 'Education', 'Services', 'Home',
-  'Gifts & Charity', 'Loans', 'Fees', 'Other', 'Income', 'Transfer',
+  'Gifts & Charity', 'Loans', 'Fees', 'Other', 'Zelle & Venmo', 'Income', 'Transfer',
 ];
+// Money sent to and received from people; counted in Living (see transferCategory)
+export const P2P = 'Zelle & Venmo';
 
 // Not counted as spending
 export const NON_SPEND = ['Income', 'Transfer'];
@@ -20,6 +22,7 @@ export const GROUPS = [
   { key: 'Shopping', bucket: 'Living', color: '#c0628f', cats: ['Shopping', 'Home'] },
   { key: 'Getting around', bucket: 'Living', color: '#4f8fbf', cats: ['Transport', 'Travel'] },
   { key: 'Fun', bucket: 'Living', color: '#8c74c9', cats: ['Entertainment'] },
+  { key: 'People', bucket: 'Living', color: '#4f9e8f', cats: ['Zelle & Venmo'] },
   { key: 'Everything else', bucket: 'Living', color: '#8d8d8d', cats: ['Health', 'Personal Care', 'Education', 'Services', 'Gifts & Charity', 'Fees', 'Other'] },
 ];
 export const BUDGET_KEYS = BUCKETS.map((b) => `bucket:${b.key}`);
@@ -66,11 +69,30 @@ function fromPlaid(primary, detailed) {
   }
 }
 
+const P2P_RE = /\bzelle\b|\bvenmo\b|cash app|square cash|paypal|apple cash/i;
+// How Bank of America names some Zelle payments that come in: "JANE DOE ON 12/02"
+const NAME_ON_DATE_RE = /^[a-z][a-z .'-]* on \d{2}\/\d{2}$/i;
+const INVEST_RE = /fidelity|fid bkg|schwab|vanguard|robinhood|e\*?trade|webull|wealthfront|betterment|coinbase|merrill|acorns/i;
+
+/**
+ * Transfers that are really spending count in the Living budget: money with people (both ways,
+ * so what friends pay you back offsets what you spent), cash withdrawals, wires out, and card
+ * charges Plaid files as transfers. Still not spending: card payments, moves between your own
+ * accounts, investing, and deposits or wires coming in.
+ */
+function transferCategory(detailed = '', text, name) {
+  if (INVEST_RE.test(text)) return 'Transfer';
+  if (detailed.endsWith('_FROM_APPS') || P2P_RE.test(text) || NAME_ON_DATE_RE.test(name.trim())) return P2P;
+  if (['TRANSFER_OUT_WITHDRAWAL', 'TRANSFER_OUT_WIRE', 'TRANSFER_OUT_OTHER_TRANSFER_OUT'].includes(detailed)) return 'Other';
+  return 'Transfer';
+}
+
 export function categorize(tx, rules) {
   const text = `${tx.merchant || ''} ${tx.name || ''}`.toLowerCase();
   for (const r of rules) if (text.includes(r.pattern.toLowerCase())) return r.category;
   const pfc = tx.personal_finance_category || {};
-  const cat = fromPlaid(pfc.primary, pfc.detailed);
-  if (cat !== 'Transfer' && cat !== 'Income' && SUBSCRIPTION_RE.test(text)) return 'Subscriptions';
+  let cat = fromPlaid(pfc.primary, pfc.detailed);
+  if (pfc.primary === 'TRANSFER_IN' || pfc.primary === 'TRANSFER_OUT') cat = transferCategory(pfc.detailed || '', text, tx.name || '');
+  if (!['Transfer', 'Income', P2P].includes(cat) && SUBSCRIPTION_RE.test(text)) return 'Subscriptions';
   return cat;
 }

@@ -1,4 +1,5 @@
 import { cleanName } from './names.js';
+import { categorize } from './categories.js';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS items (
@@ -91,6 +92,17 @@ export async function ensureSchema(db) {
   // Wires synced before names were cleaned still carry the raw bank text as their name
   const wires = await all(db, "SELECT id, name FROM transactions WHERE merchant LIKE 'WIRE TYPE:%'");
   if (wires.length) await batchChunks(db, wires.map((w) => db.prepare('UPDATE transactions SET merchant=? WHERE id=?').bind(cleanName(w.name), w.id)));
+  // Once: transfers that are really spending (Zelle, Venmo, cash) moved out of Transfer.
+  // Categories you picked yourself stay as they are.
+  const split = await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('transfersSplit', '1')").run();
+  if (split.meta.changes) {
+    const rules = await all(db, 'SELECT pattern, category FROM rules');
+    const rows = await all(db, "SELECT id, name, merchant, plaid_category, plaid_detailed FROM transactions WHERE category='Transfer' AND user_category=0");
+    const moves = rows
+      .map((r) => [r.id, categorize({ name: r.name, merchant: r.merchant, personal_finance_category: { primary: r.plaid_category, detailed: r.plaid_detailed } }, rules)])
+      .filter(([, c]) => c !== 'Transfer');
+    if (moves.length) await batchChunks(db, moves.map(([id, c]) => db.prepare('UPDATE transactions SET category=? WHERE id=?').bind(c, id)));
+  }
   ready = true;
 }
 
