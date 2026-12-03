@@ -1,3 +1,5 @@
+import { cleanName } from './names.js';
+
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS items (
     item_id TEXT PRIMARY KEY, access_token TEXT NOT NULL, institution TEXT, kind TEXT DEFAULT 'banking',
@@ -86,6 +88,9 @@ export async function ensureSchema(db) {
   if (incomeSeeded.meta.changes) {
     await db.prepare('INSERT OR IGNORE INTO budgets (category, monthly_limit) VALUES (?, ?)').bind(INCOME_KEY, DEFAULT_INCOME).run();
   }
+  // Wires synced before names were cleaned still carry the raw bank text as their name
+  const wires = await all(db, "SELECT id, name FROM transactions WHERE merchant LIKE 'WIRE TYPE:%'");
+  if (wires.length) await batchChunks(db, wires.map((w) => db.prepare('UPDATE transactions SET merchant=? WHERE id=?').bind(cleanName(w.name), w.id)));
   ready = true;
 }
 

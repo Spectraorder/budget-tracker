@@ -1,5 +1,6 @@
 import { all, first, getSettings, localDate, monthOf, nowIso, budgetsFor } from './db.js';
 import { overview, spendByCategory, recurring, budgetModel } from './insights.js';
+import { cleanName, wireName } from './names.js';
 
 const money = (n) => (n < 0 ? '-' : '') + '$' + Math.abs(n).toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
 const esc = (s) => String(s ?? '').replace(/[&<>"]/g, (c) => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]));
@@ -105,7 +106,7 @@ export async function checkAlerts(env, added) {
       const key = `large:${t.transaction_id}`;
       if (await alreadySent(db, key)) continue;
       const acct = await first(db, 'SELECT name, mask FROM accounts WHERE account_id=?', t.account_id);
-      lines.push(row(`${esc(t.merchant_name || t.name)}<br><span style="color:#8a8a80;font-size:12px">${esc(t.date)} · ${esc(acct?.name)} ····${esc(acct?.mask)}${t.pending ? ' · pending' : ''}</span>`, money(t.amount)));
+      lines.push(row(`${esc(wireName(t.name) || t.merchant_name || cleanName(t.name))}<br><span style="color:#8a8a80;font-size:12px">${esc(t.date)} · ${esc(acct?.name)} ····${esc(acct?.mask)}${t.pending ? ' · pending' : ''}</span>`, money(t.amount)));
       marks.push(markSent(db, key));
     }
     if (lines.length) sections.push(`<h3 style="font-size:15px">Large charges (over ${money(threshold)})</h3>${table(lines)}`);

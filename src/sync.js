@@ -1,6 +1,7 @@
 import { plaid, RECONNECT_CODES } from './plaid.js';
 import { categorize } from './categories.js';
 import { all, first, batchChunks, nowIso } from './db.js';
+import { cleanName, wireName } from './names.js';
 
 async function saveAccounts(env, itemId, accounts) {
   const db = env.DB;
@@ -68,18 +69,10 @@ async function saveInvestmentHistory(env, item, holdingSecurities = []) {
   await batchChunks(db, stmts);
 }
 
-// Raw bank text like "ACME CORP DES:EDI PYMNTS ID:XXXXX000000 INDN:..." -> "ACME CORP"
-export function cleanName(s = '') {
-  return s
-    .replace(/\s+(DES|ID|INDN|CO ID|CONF#|PPD|CCD|WEB)\s*[:#].*$/i, '')
-    .replace(/\s+(Conf#|Confirmation#).*$/i, '')
-    .replace(/\s{2,}/g, ' ')
-    .trim() || s;
-}
-
 function txRow(t, itemId, rules, stamp) {
   const cp = (t.counterparties || []).find((c) => c.type === 'merchant') || (t.counterparties || [])[0] || {};
-  const merchant = t.merchant_name || cp.name || cleanName(t.name);
+  // a wire names the person on the other end better than anything Plaid fills in
+  const merchant = wireName(t.name) || t.merchant_name || cp.name || cleanName(t.name);
   const logo = t.logo_url || cp.logo_url || null;
   const pfc = t.personal_finance_category || {};
   return [

@@ -15,12 +15,14 @@ const todayStr = () => new Date().toLocaleDateString('en-CA');
 const monthName = (m, opts = { month: 'long', year: 'numeric' }) => new Date(`${m}-15T12:00:00`).toLocaleDateString('en-US', opts);
 const shortDate = (d) => new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
 const shiftMonth = (m, n) => { const [y, mo] = m.split('-').map(Number); return new Date(Date.UTC(y, mo - 1 + n, 1)).toISOString().slice(0, 7); };
-const dayLabel = (d) => {
+// The year shows when it isn't this year, or always when asked (a list spanning several years)
+const notThisYear = (d) => d.slice(0, 4) !== todayStr().slice(0, 4);
+const dayLabel = (d, withYear = notThisYear(d)) => {
   const t = todayStr();
   const y = new Date(Date.now() - 864e5).toLocaleDateString('en-CA');
   if (d === t) return 'Today';
   if (d === y) return 'Yesterday';
-  return new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric' });
+  return new Date(`${d}T12:00:00`).toLocaleDateString('en-US', { weekday: 'short', month: 'short', day: 'numeric', year: withYear ? 'numeric' : undefined });
 };
 const ago = (iso) => {
   if (!iso) return 'never';
@@ -705,17 +707,17 @@ const shortAccount = (name) => (name || 'Account').replace(/american express/i, 
   .replace(/\s+rewards\s+visa(\s+signature)?$/i, '').replace(/\s+(card|banking)$/i, '').trim();
 
 // Category as a tinted chip, the account as a tiny card in its Accounts-page color
-function txMeta(t, showDate) {
+function txMeta(t, showDate, withYear) {
   const c = catColor(t.category);
-  return `<span class="tx-meta">${showDate ? `<span class="tx-date">${esc(shortDay(t.date))}</span>` : ''}
+  return `<span class="tx-meta">${showDate ? `<span class="tx-date">${esc(shortDay(t.date, withYear))}</span>` : ''}
     <span class="chip-cat" style="--c:${c}">${esc(t.category)}</span>
     <span class="chip-acct"><span class="mini-card ${cardStyle({ type: t.account_type }, t.account)}" aria-hidden="true"></span><span class="ellipsis">${esc(shortAccount(t.account))}</span><span class="mask">${esc(t.mask || '')}</span></span></span>`;
 }
 
-function txRow(t, { showDate = false } = {}) {
+function txRow(t, { showDate = false, withYear } = {}) {
   return `<button class="row" data-id="${esc(t.id)}">${tile(t)}
     <span class="grow"><span class="title ellipsis" style="display:block">${esc(nice(t.merchant || t.name))}${t.pending ? '<span class="tag">pending</span>' : ''}</span>
-      ${txMeta(t, showDate)}</span>
+      ${txMeta(t, showDate, withYear)}</span>
     <span class="amount ${t.amount < 0 ? 'in' : ''}">${txAmt(t.amount)}</span></button>`;
 }
 
@@ -1060,7 +1062,7 @@ const addMonthStr = (month, n) => { const [y, m] = month.split('-').map(Number);
 // ---- Activity filters: date range and sort order ----
 const isoDay = (d) => d.toLocaleDateString('en-CA');
 const daysAgo = (n) => { const d = new Date(); d.setDate(d.getDate() - n); return isoDay(d); };
-const shortDay = (s) => new Date(`${s}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: s.slice(0, 4) === todayStr().slice(0, 4) ? undefined : 'numeric' });
+const shortDay = (s, withYear = notThisYear(s)) => new Date(`${s}T12:00:00`).toLocaleDateString('en-US', { month: 'short', day: 'numeric', year: withYear ? 'numeric' : undefined });
 
 const DATE_PRESETS = [
   { key: 'all', label: 'All time', range: () => ({}) },
@@ -1161,11 +1163,13 @@ async function renderActivity(params) {
   // Summary card: totals, a bar chart over the range, and the split by category.
   // Clicking a bar narrows the dates to that day, week or month; clicking a category narrows the filter.
   let summarySeq = 0;
+  let multiYear = false; // transactions in view span more than one year: every date shows its year
   const loadSummary = async () => {
     const seq = ++summarySeq;
     const el = document.getElementById('summary');
     const sum = await api(`/api/transactions/summary?${filterQuery()}`);
     if (seq !== summarySeq || !el.isConnected) return;
+    multiYear = Boolean(sum.first && sum.last && sum.first.slice(0, 4) !== sum.last.slice(0, 4));
     const draw = () => activitySummary(el, sum, {
       showCats: !merchant && (!state.cat || set) && sum.categories.length > 1,
       onRange: (from, to, label) => { state.range = { key: 'custom', from, to, label }; rerender(); },
@@ -1200,8 +1204,10 @@ async function renderActivity(params) {
     if (reset) { offset = 0; rowsById = {}; lastDate = ''; list.innerHTML = ''; }
     const qs = filterQuery();
     qs.set('limit', 60); qs.set('offset', offset); qs.set('sort', state.sort);
-    if (reset) loadSummary();
+    // the summary says which years are in view, so the list waits for it (both load at once)
+    const summary = reset ? loadSummary().catch(() => {}) : null;
     const { rows, hasMore } = await api(`/api/transactions?${qs}`);
+    await summary;
     offset += rows.length;
     if (!rows.length && reset) list.innerHTML = '<section class="card empty">No transactions</section>';
     let html = '';
@@ -1210,8 +1216,8 @@ async function renderActivity(params) {
     for (const t of rows) {
       rowsById[t.id] = t;
       // Sorted by date: rows grouped under day labels. Sorted by amount: one list, date shown on each row
-      if (byDate && t.date !== lastDate) { flush(); html += `<div class="date-label">${esc(dayLabel(t.date))}</div>`; lastDate = t.date; }
-      group.push(txRow(t, { showDate: !byDate }));
+      if (byDate && t.date !== lastDate) { flush(); html += `<div class="date-label">${esc(dayLabel(t.date, multiYear || notThisYear(t.date)))}</div>`; lastDate = t.date; }
+      group.push(txRow(t, { showDate: !byDate, withYear: multiYear || notThisYear(t.date) }));
     }
     flush();
     if (!byDate && html && !reset) html = html.replace('<section class="card">', '<section class="card" style="margin-top:12px">');
@@ -1594,7 +1600,7 @@ function editTx(t, cats, done) {
   const name = nice(t.merchant || t.name);
   const s = openSheet(`
     <div class="sheet-head">${tile(t)}<div class="grow"><div class="title ellipsis">${esc(name)}</div>
-      <div class="meta">${esc(dayLabel(t.date))} · ${esc(t.account)} ····${esc(t.mask)}${t.pending ? ' · pending' : ''}</div></div>
+      <div class="meta">${esc(dayLabel(t.date, true))} · ${esc(t.account)} ····${esc(t.mask)}${t.pending ? ' · pending' : ''}</div></div>
       <div class="amount ${t.amount < 0 ? 'in' : ''}" style="font-size:17px">${txAmt(t.amount)}</div></div>
     ${t.name && t.name !== t.merchant ? `<div class="meta" style="margin-top:8px">${esc(t.name)}</div>` : ''}
     <div class="sheet-label">Category</div>

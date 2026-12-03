@@ -120,6 +120,9 @@ route('GET', '/api/transactions/summary', async (env, req, url) => {
     from: isDate(p.get('from')) ? p.get('from') : span?.first || null,
     to: isDate(p.get('to')) ? p.get('to') : localDate(env),
     count: span?.n || 0,
+    // the first and last transaction actually in view (the list shows years when these differ)
+    first: span?.first || null,
+    last: span?.last || null,
     out: Math.round(days.reduce((s, d) => s + d.out, 0) * 100) / 100,
     in: Math.round(days.reduce((s, d) => s + d.inn, 0) * 100) / 100,
     days: days.map((d) => ({ date: d.date, out: d.out, in: d.inn, n: d.n })),
