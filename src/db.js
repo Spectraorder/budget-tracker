@@ -51,7 +51,7 @@ export const PREFS_JOIN = `LEFT JOIN merchant_prefs p ON p.merchant = t.merchant
 export const DEFAULT_BUDGETS = { 'bucket:Bills': 1500, 'bucket:Living': 1000 };
 // Expected monthly income, stored alongside the budgets (it carries forward per month the same way)
 export const INCOME_KEY = 'income';
-export const DEFAULT_INCOME = 3000;
+export const DEFAULT_INCOME = 3000; // change it on the Budgets page
 
 /**
  * The budgets in effect for a month: the latest month-specific value at or before it,
