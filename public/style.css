@@ -725,7 +725,9 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .avg-key { width: 14px; border-top: 1px dashed var(--ink-3); display: inline-block; }
 .as-cats { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--line); }
 .as-cats .split.thick { margin-top: 0; }
-.as-catlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 2px 16px; margin-top: 12px; }
+/* wide enough for a long name ("Bills & Utilities") beside a five-figure total */
+.as-catlist { display: grid; grid-template-columns: repeat(auto-fill, minmax(272px, 1fr)); gap: 2px 16px; margin-top: 12px; }
+.as-catlist button > span:not(.dot):not(.muted) { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .as-catlist button { display: grid; grid-template-columns: auto minmax(0, 1fr) auto 40px; align-items: center; gap: 8px; padding: 6px 8px; margin: 0 -8px; border-radius: 8px; font-size: 14px; text-align: left; transition: background-color 150ms var(--ease); }
 .as-catlist button:hover { background: var(--raised); }
 .as-catlist b { font-weight: 500; font-size: 13px; font-family: var(--mono); }
