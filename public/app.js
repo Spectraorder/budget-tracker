@@ -342,7 +342,7 @@ function incomeCard(ov) {
       <div class="pace-block">
         <div class="plan-head small"><span class="sec">Living ${ov.isCurrent ? 'pace' : 'spending'}</span><b class="num">${fmt(living.spent)} <span class="muted">/ ${fmt(byToday)}</span></b></div>
         <div class="pace-track" role="img" aria-label="Living spent ${fmt(living.spent)}, pace ${fmt(byToday)}">
-          <span class="fill" style="width:${(within / sc) * 100}%"></span>
+          <span class="fill${spent > byToday ? '' : ' end'}" style="width:${(within / sc) * 100}%"></span>
           ${spent > byToday ? `<span class="over" style="left:${(byToday / sc) * 100}%;width:${((spent - byToday) / sc) * 100}%"></span>` : ''}
           <span class="tick" style="left:${(byToday / sc) * 100}%" title="${ov.isCurrent ? 'Pace for today' : 'Living budget'} ${fmt(byToday)}"></span>
         </div>
@@ -668,9 +668,9 @@ function splitBar(g, thick = false) {
   const denom = Math.max(g.limit || 0, drawn, 1);
   const over = g.limit && g.spent > g.limit;
   let left = 0;
-  const segs = parts.map((c) => {
+  const segs = parts.map((c, i) => {
     const w = (c.spent / denom) * 100;
-    const end = left + w >= 99.9; // the piece that reaches the end gets the bar's rounded end
+    const end = i === parts.length - 1; // the last piece rounds off the fill, full or not
     const s = `<span class="seg${end ? ' end' : ''}" style="left:${left}%;width:${w}%;background:${catColor(c.category)}" title="${esc(c.category)} ${fmt(c.spent)}"></span>`;
     left += w;
     return s;
@@ -680,7 +680,7 @@ function splitBar(g, thick = false) {
   const limitMark = over ? `<span class="over-zone" style="left:${at}%" title="Over budget by ${fmt(g.spent - g.limit)}"></span>
     <span class="limit-mark" style="left:${at}%" title="Budget limit ${fmt(g.limit)}"></span>` : '';
   return `<div class="split ${thick ? 'thick' : ''} ${over ? 'is-over' : ''}" role="img" aria-label="${esc(g.key)}: ${fmt(g.spent)} of ${fmt(g.limit || 0)}">
-    ${segs}${limitMark}</div>
+    <span class="segs">${segs}</span>${limitMark}</div>
     ${over && thick ? `<div class="over-key"><i aria-hidden="true"></i>Over budget by ${fmt(g.spent - g.limit)}</div>` : ''}`;
 }
 
@@ -1413,7 +1413,7 @@ function activitySummary(el, sum, { showCats, onRange, onCat }) {
     </div>
     <div class="as-legend small muted"><span><i class="avg-key"></i>Average per ${unit}</span>${peak.v > 0 ? `<span>Highest: ${esc(binLabel(peak))} · ${fmt(peak.v)}</span>` : ''}</div>
     ${cats.length ? `<div class="as-cats">
-      <div class="split thick">${cats.map((c) => { const w = (c.spent / catTotal) * 100; const s = `<span class="seg" style="left:${left}%;width:${w}%;background:${catColor(c.category)}"></span>`; left += w; return s; }).join('')}</div>
+      <div class="split thick"><span class="segs">${cats.map((c, i) => { const w = (c.spent / catTotal) * 100; const s = `<span class="seg${i === cats.length - 1 ? ' end' : ''}" style="left:${left}%;width:${w}%;background:${catColor(c.category)}"></span>`; left += w; return s; }).join('')}</span></div>
       <div class="as-catlist">${cats.slice(0, 6).map((c) => `<button type="button" data-cat="${esc(c.category)}">${dot(c.category)}<span>${esc(c.category)}</span><b class="num">${fmt(c.spent)}</b><span class="muted">${Math.round((c.spent / catTotal) * 100)}%</span></button>`).join('')}</div>
     </div>` : ''}`;
 

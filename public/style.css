@@ -387,6 +387,9 @@ aside#side { display: none; }
 /* ---------- split bar: a group's spending broken into its categories ---------- */
 .split { position: relative; height: 8px; border-radius: 4px; background: var(--track); margin-top: 8px; overflow: visible; }
 .split.thick { height: 12px; border-radius: 6px; margin-top: 16px; }
+/* the pieces are clipped to the bar's rounded shape, so even slivers at the end can't square it off
+   (the bar itself stays unclipped for the limit mark, which reaches above and below) */
+.split .segs { position: absolute; inset: 0; border-radius: inherit; overflow: hidden; }
 .split .seg { position: absolute; top: 0; bottom: 0; }
 .split .seg:first-child { border-top-left-radius: 4px; border-bottom-left-radius: 4px; }
 .split .seg.end { border-top-right-radius: 4px; border-bottom-right-radius: 4px; }
@@ -931,6 +934,7 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .income .bi-bar { margin-top: 8px; }
 .pace-track { position: relative; height: 12px; border-radius: 6px; background: var(--track); margin-top: 8px; }
 .pace-track .fill { position: absolute; left: 0; top: 0; bottom: 0; border-radius: 6px 0 0 6px; background: var(--accent); }
+.pace-track .fill.end { border-radius: 6px; } /* under pace: nothing follows it, so it ends rounded */
 .pace-track .over { position: absolute; top: 0; bottom: 0; border-radius: 0 6px 6px 0; background: repeating-linear-gradient(135deg, var(--neg) 0 3px, color-mix(in srgb, var(--neg) 40%, transparent) 3px 6px); }
 .pace-track .tick { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; border-radius: 1px; background: var(--ink); }
 .tick-key { width: 2px !important; height: 12px !important; background: var(--ink); border-radius: 1px; }
