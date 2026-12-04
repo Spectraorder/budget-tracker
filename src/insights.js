@@ -14,17 +14,20 @@ export async function spendByCategory(db, fromDate, toDate) {
     ...NON_SPEND, fromDate, toDate);
 }
 
-async function dailySpend(db, month) {
+// The Living budget's categories: the Overview's trend follows day-to-day spending, not bills
+const LIVING_CATS = GROUPS.filter((g) => g.bucket === 'Living').flatMap((g) => g.cats);
+
+/** Running total of Living spending through the month, one value per day */
+async function dailyLiving(db, month) {
   const rows = await all(db,
     `SELECT ${COUNT_DATE} AS date, SUM(t.amount) AS spent FROM transactions t JOIN accounts a ON a.account_id=t.account_id
-     WHERE ${SPEND_WHERE} AND ${COUNT_DATE} >= ? AND ${COUNT_DATE} <= ? GROUP BY ${COUNT_DATE}`,
-    ...NON_SPEND, `${month}-01`, `${month}-31`);
+     WHERE ${SPEND_WHERE} AND t.category IN (${LIVING_CATS.map(() => '?').join(',')})
+       AND ${COUNT_DATE} >= ? AND ${COUNT_DATE} <= ? GROUP BY ${COUNT_DATE}`,
+    ...NON_SPEND, ...LIVING_CATS, `${month}-01`, `${month}-31`);
   const days = new Array(daysInMonth(month)).fill(0);
   for (const r of rows) days[Number(r.date.slice(8)) - 1] = r.spent;
   let run = 0;
-  // Drawn from $0 up: a share paid back before the bill it covers (a roommate's rent on the 1st,
-  // the rent itself on the 3rd) would otherwise start the month below zero
-  return days.map((d) => Math.max(0, Math.round((run += d) * 100) / 100));
+  return days.map((d) => Math.round((run += d) * 100) / 100);
 }
 
 export async function netWorth(db) {
@@ -54,8 +57,8 @@ export async function overview(env, month) {
     spendByCategory(db, `${month}-01`, `${month}-31`),
     budgetsFor(db, month),
     spendByCategory(db, `${prev}-01`, `${prev}-${String(Math.min(dayNum, daysInMonth(prev))).padStart(2, '0')}`),
-    dailySpend(db, month),
-    dailySpend(db, prev),
+    dailyLiving(db, month),
+    dailyLiving(db, prev),
     all(db, `SELECT t.merchant, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n, MAX(${LOGO_SQL}) AS logo, MAX(p.tile_color) AS tile_color, MAX(p.icon_url) AS icon, MAX(t.category) AS category
              FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
              WHERE ${SPEND_WHERE} AND ${COUNT_DATE} >= ? AND ${COUNT_DATE} <= ?
@@ -89,6 +92,8 @@ export async function overview(env, month) {
     month, today, isCurrent, dayNum, daysInMonth: daysInMonth(month), budgetSince: since, plannedIncome: limits.income || null,
     spent, totalBudget, groups, buckets, income: round(incomeSources.reduce((s, r) => s + r.amount, 0)),
     prevSpentToDate: round(prevToDate.reduce((s, c) => s + c.spent, 0)),
+    // the trend chart is Living only, so its comparison is too
+    prevLivingToDate: round(prevToDate.filter((c) => LIVING_CATS.includes(c.category)).reduce((s, c) => s + c.spent, 0)),
     categories, cumulative: isCurrent ? cumulative.slice(0, dayNum) : cumulative, prevCumulative,
     incomeSources, prevIncome: prevIncome?.v || 0, avgIncome: avgIncome?.v || 0,
     // last month's payers not seen yet this month: expected around the same day

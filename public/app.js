@@ -539,7 +539,7 @@ function drawSpendChart(el, ov, animate = false) {
     }
     g += `<circle class="${e}" cx="${x(last)}" cy="${y(cur[last])}" r="4" fill="var(--card)" stroke="var(--accent)" stroke-width="2.25"/>`;
   }
-  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Spending through the month compared with last month">${g}</svg>`;
+  el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="Living spending through the month compared with last month">${g}</svg>`;
   const path = el.querySelector('.cur-line');
   if (animate && path) {
     path.style.setProperty('--len', Math.ceil(path.getTotalLength()) + 1);
@@ -578,7 +578,7 @@ function drawSpendChart(el, ov, animate = false) {
     if (hasPrev) { dPrev.setAttribute('cx', hx); dPrev.setAttribute('cy', y(prev[i])); }
     hover.setAttribute('opacity', 1);
     tip.innerHTML = `<div class="tip-date">${curName} ${i + 1}</div>
-      ${hasCur ? `<div class="tip-row"><i style="background:var(--accent)"></i><span>Spent so far</span><b>${fmt(cur[i])}</b></div>` : `<div class="tip-row muted">Not reached yet</div>`}
+      ${hasCur ? `<div class="tip-row"><i style="background:var(--accent)"></i><span>Living so far</span><b>${fmt(cur[i])}</b></div>` : `<div class="tip-row muted">Not reached yet</div>`}
       ${hasPrev ? `<div class="tip-row"><i style="background:var(--ink-3)"></i><span>${prevName} ${i + 1}</span><b>${fmt(prev[i])}</b></div>` : ''}`;
     tip.hidden = false;
     const left = (hx / W) * rect.width;
@@ -765,7 +765,9 @@ async function renderOverview() {
   state.lastSync = ov.lastSync;
   renderNav('overview');
 
-  const diff = ov.spent - ov.prevSpentToDate;
+  // The trend below follows Living only (bills land on fixed dates), and so does this comparison
+  const livingSpent = ov.buckets.find((b) => b.key === 'Living')?.spent || 0;
+  const diff = livingSpent - ov.prevLivingToDate;
   const prevName = monthName(shiftMonth(ov.month, -1), { month: 'long' });
   const broken = ov.items.filter((i) => i.status !== 'ok');
   // Each budget (Bills, Living) is a parent block; what it covers is nested underneath
@@ -774,8 +776,8 @@ async function renderOverview() {
   const today = todayStr();
   const in30 = new Date(Date.now() + 30 * 864e5).toLocaleDateString('en-CA');
   const soon = rec.items.filter((r) => r.nextDate >= today && r.nextDate <= in30).sort((a, b) => (a.nextDate < b.nextDate ? -1 : 1)).slice(0, 5);
-  const compare = ov.prevSpentToDate
-    ? `<b class="${diff > 0 ? 'neg' : 'pos'}">${fmt(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}</b> than ${prevName}${ov.isCurrent ? ` by ${shortDate(ov.today).replace(/^\w+/, monthName(shiftMonth(ov.month, -1), { month: 'short' }))}` : ''}`
+  const compare = ov.prevLivingToDate
+    ? `Living: <b class="${diff > 0 ? 'neg' : 'pos'}">${fmt(Math.abs(diff))} ${diff > 0 ? 'more' : 'less'}</b> than ${prevName}${ov.isCurrent ? ` by ${shortDate(ov.today).replace(/^\w+/, monthName(shiftMonth(ov.month, -1), { month: 'short' }))}` : ''}`
     : `Nothing recorded for ${prevName}`;
 
   $app.innerHTML = `
