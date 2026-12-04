@@ -1,27 +1,30 @@
-import { all, first, localDate, monthOf, addMonths, daysInMonth, budgetsFor, LOGO_SQL, PREFS_JOIN } from './db.js';
+import { all, first, localDate, monthOf, addMonths, daysInMonth, budgetsFor, LOGO_SQL, PREFS_JOIN, COUNT_DATE } from './db.js';
 import { NON_SPEND, GROUPS, BUCKETS, allocate } from './categories.js';
 
 // Spending = card/bank transactions on visible accounts, excluding income and transfers.
+// Spending is dated by COUNT_DATE, so a payment you moved to another month counts there.
 const SPEND_WHERE = `a.hidden=0 AND a.type IN ('credit','depository') AND t.category NOT IN (${NON_SPEND.map(() => '?').join(',')})`;
 
 export async function spendByCategory(db, fromDate, toDate) {
   return all(db,
     `SELECT t.category, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n
      FROM transactions t JOIN accounts a ON a.account_id=t.account_id
-     WHERE ${SPEND_WHERE} AND t.date >= ? AND t.date <= ?
+     WHERE ${SPEND_WHERE} AND ${COUNT_DATE} >= ? AND ${COUNT_DATE} <= ?
      GROUP BY t.category ORDER BY spent DESC`,
     ...NON_SPEND, fromDate, toDate);
 }
 
 async function dailySpend(db, month) {
   const rows = await all(db,
-    `SELECT t.date, SUM(t.amount) AS spent FROM transactions t JOIN accounts a ON a.account_id=t.account_id
-     WHERE ${SPEND_WHERE} AND t.date >= ? AND t.date <= ? GROUP BY t.date`,
+    `SELECT ${COUNT_DATE} AS date, SUM(t.amount) AS spent FROM transactions t JOIN accounts a ON a.account_id=t.account_id
+     WHERE ${SPEND_WHERE} AND ${COUNT_DATE} >= ? AND ${COUNT_DATE} <= ? GROUP BY ${COUNT_DATE}`,
     ...NON_SPEND, `${month}-01`, `${month}-31`);
   const days = new Array(daysInMonth(month)).fill(0);
   for (const r of rows) days[Number(r.date.slice(8)) - 1] = r.spent;
   let run = 0;
-  return days.map((d) => Math.round((run += d) * 100) / 100);
+  // Drawn from $0 up: a share paid back before the bill it covers (a roommate's rent on the 1st,
+  // the rent itself on the 3rd) would otherwise start the month below zero
+  return days.map((d) => Math.max(0, Math.round((run += d) * 100) / 100));
 }
 
 export async function netWorth(db) {
@@ -55,7 +58,7 @@ export async function overview(env, month) {
     dailySpend(db, prev),
     all(db, `SELECT t.merchant, ROUND(SUM(t.amount), 2) AS spent, COUNT(*) AS n, MAX(${LOGO_SQL}) AS logo, MAX(p.tile_color) AS tile_color, MAX(p.icon_url) AS icon, MAX(t.category) AS category
              FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
-             WHERE ${SPEND_WHERE} AND t.date >= ? AND t.date <= ?
+             WHERE ${SPEND_WHERE} AND ${COUNT_DATE} >= ? AND ${COUNT_DATE} <= ?
              GROUP BY t.merchant ORDER BY spent DESC LIMIT 5`, ...NON_SPEND, `${month}-01`, `${month}-31`),
     netWorth(db),
     all(db, 'SELECT item_id, institution, kind, status, last_error, last_sync FROM items'),
@@ -136,7 +139,7 @@ export function budgetModel(byCat, limits = {}, averages = {}) {
 // Total spending per month, for the month picker on the Overview
 export async function monthlyTotals(env) {
   const rows = await all(env.DB,
-    `SELECT substr(t.date, 1, 7) AS month, ROUND(SUM(t.amount), 2) AS spent
+    `SELECT substr(${COUNT_DATE}, 1, 7) AS month, ROUND(SUM(t.amount), 2) AS spent
      FROM transactions t JOIN accounts a ON a.account_id=t.account_id
      WHERE ${SPEND_WHERE} GROUP BY month ORDER BY month`, ...NON_SPEND);
   return { months: rows, thisMonth: monthOf(localDate(env)) };

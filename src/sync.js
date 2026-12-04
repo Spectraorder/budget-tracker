@@ -1,5 +1,5 @@
 import { plaid, RECONNECT_CODES } from './plaid.js';
-import { categorize } from './categories.js';
+import { categorize, countsInFromMemo } from './categories.js';
 import { all, first, batchChunks, nowIso } from './db.js';
 import { cleanName, wireName } from './names.js';
 
@@ -78,7 +78,7 @@ function txRow(t, itemId, rules, stamp) {
   return [
     t.transaction_id, t.account_id, itemId, t.date, t.name, merchant, t.amount,
     categorize({ ...t, merchant }, rules), pfc.primary || null, pfc.detailed || null, t.pending ? 1 : 0,
-    t.pending_transaction_id || null, logo, stamp,
+    t.pending_transaction_id || null, logo, countsInFromMemo(t.name, t.date), stamp,
   ];
 }
 
@@ -122,10 +122,12 @@ export async function syncItem(env, item, { maxPages = 3 } = {}) {
     if (accounts) await saveAccounts(env, item.item_id, accounts);
     else await saveAccounts(env, item.item_id, (await plaid(env, '/accounts/get', { access_token: item.access_token })).accounts);
 
-    const upsert = `INSERT INTO transactions (id, account_id, item_id, date, name, merchant, amount, category, plaid_category, plaid_detailed, pending, pending_id, logo, created_at)
-      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?)
+    // budget_date: a month you picked (or one read from the note earlier) is kept
+    const upsert = `INSERT INTO transactions (id, account_id, item_id, date, name, merchant, amount, category, plaid_category, plaid_detailed, pending, pending_id, logo, budget_date, created_at)
+      VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)
       ON CONFLICT(id) DO UPDATE SET date=excluded.date, name=excluded.name, merchant=excluded.merchant, amount=excluded.amount,
         plaid_category=excluded.plaid_category, plaid_detailed=excluded.plaid_detailed, pending=excluded.pending, logo=excluded.logo,
+        budget_date = COALESCE(transactions.budget_date, excluded.budget_date),
         category = CASE WHEN transactions.user_category=1 THEN transactions.category ELSE excluded.category END`;
     const stmts = [...added, ...modified].map((t) => db.prepare(upsert).bind(...txRow(t, item.item_id, rules, stamp)));
     // A posted transaction replacing a pending one keeps the category you picked for the pending one.
@@ -134,6 +136,14 @@ export async function syncItem(env, item, { maxPages = 3 } = {}) {
       stmts.push(db.prepare(
         `UPDATE transactions SET category=(SELECT category FROM transactions WHERE id=?1), user_category=1
          WHERE id=?2 AND EXISTS (SELECT 1 FROM transactions WHERE id=?1 AND user_category=1)`,
+      ).bind(t.pending_transaction_id, t.transaction_id));
+    }
+    // ...and the month you picked for it to count in
+    for (const t of added) {
+      if (!t.pending_transaction_id) continue;
+      stmts.push(db.prepare(
+        `UPDATE transactions SET budget_date=(SELECT budget_date FROM transactions WHERE id=?1)
+         WHERE id=?2 AND EXISTS (SELECT 1 FROM transactions WHERE id=?1 AND budget_date IS NOT NULL)`,
       ).bind(t.pending_transaction_id, t.transaction_id));
     }
     for (const r of removed) stmts.push(db.prepare('DELETE FROM transactions WHERE id=?').bind(r.transaction_id));

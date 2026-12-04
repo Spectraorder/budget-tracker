@@ -1,4 +1,4 @@
-import { ensureSchema, all, first, getSettings, DEFAULT_SETTINGS, nowIso, batchChunks, localDate, monthOf, budgetsFor, INCOME_KEY, LOGO_SQL, PREFS_JOIN } from './db.js';
+import { ensureSchema, all, first, getSettings, DEFAULT_SETTINGS, nowIso, batchChunks, localDate, monthOf, budgetsFor, INCOME_KEY, LOGO_SQL, PREFS_JOIN, COUNT_DATE } from './db.js';
 import { plaid } from './plaid.js';
 import { syncAll, syncItem, getItem } from './sync.js';
 import { overview, recurring, categoryAverages, netWorth, monthlyTotals, investments, investmentHistory } from './insights.js';
@@ -73,9 +73,9 @@ const isDate = (s) => /^\d{4}-\d{2}-\d{2}$/.test(s || '');
 function txFilters(p) {
   const where = ['1=1'];
   const args = [];
-  if (p.get('month')) { where.push('t.date >= ? AND t.date <= ?'); args.push(`${p.get('month')}-01`, `${p.get('month')}-31`); }
-  if (isDate(p.get('from'))) { where.push('t.date >= ?'); args.push(p.get('from')); }
-  if (isDate(p.get('to'))) { where.push('t.date <= ?'); args.push(p.get('to')); }
+  if (p.get('month')) { where.push(`${COUNT_DATE} >= ? AND ${COUNT_DATE} <= ?`); args.push(`${p.get('month')}-01`, `${p.get('month')}-31`); }
+  if (isDate(p.get('from'))) { where.push(`${COUNT_DATE} >= ?`); args.push(p.get('from')); }
+  if (isDate(p.get('to'))) { where.push(`${COUNT_DATE} <= ?`); args.push(p.get('to')); }
   if (p.get('category')) { where.push('t.category = ?'); args.push(p.get('category')); }
   // several categories at once, e.g. everything in the Living budget
   const cats = (p.get('cats') || '').split(',').filter((c) => CATEGORIES.includes(c));
@@ -92,7 +92,7 @@ route('GET', '/api/transactions', async (env, req, url) => {
   const limit = Math.min(Number(p.get('limit')) || 100, 500);
   const offset = Number(p.get('offset')) || 0;
   const rows = await all(env.DB,
-    `SELECT t.id, t.date, t.name, t.merchant, t.amount, t.category, t.pending, ${LOGO_SQL} AS logo, p.tile_color AS tile_color, p.icon_url AS icon, t.user_category,
+    `SELECT t.id, t.date, t.budget_date, t.name, t.merchant, t.amount, t.category, t.pending, ${LOGO_SQL} AS logo, p.tile_color AS tile_color, p.icon_url AS icon, t.user_category,
             t.logo IS NOT NULL AS has_logo, COALESCE(p.hide_logo, 0) AS logo_hidden,
             a.name AS account, a.mask, a.type AS account_type
      FROM transactions t JOIN accounts a ON a.account_id=t.account_id ${PREFS_JOIN}
@@ -110,9 +110,9 @@ route('GET', '/api/transactions/summary', async (env, req, url) => {
   const out = hasCategory ? 't.amount > 0' : `t.amount > 0 AND t.category NOT IN ('Income','Transfer')`;
   const inn = hasCategory ? 't.amount < 0' : `t.amount < 0 AND t.category = 'Income'`;
   const [days, cats, span] = await Promise.all([
-    all(env.DB, `SELECT t.date, ROUND(SUM(CASE WHEN ${out} THEN t.amount ELSE 0 END), 2) AS out,
+    all(env.DB, `SELECT ${COUNT_DATE} AS date, ROUND(SUM(CASE WHEN ${out} THEN t.amount ELSE 0 END), 2) AS out,
                    ROUND(SUM(CASE WHEN ${inn} THEN -t.amount ELSE 0 END), 2) AS inn, COUNT(*) AS n
-                 ${base} GROUP BY t.date ORDER BY t.date`, ...args),
+                 ${base} GROUP BY ${COUNT_DATE} ORDER BY ${COUNT_DATE}`, ...args),
     all(env.DB, `SELECT t.category, ROUND(SUM(t.amount), 2) AS spent ${base} AND ${out} GROUP BY t.category ORDER BY spent DESC`, ...args),
     first(env.DB, `SELECT MIN(t.date) AS first, MAX(t.date) AS last, COUNT(*) AS n ${base}`, ...args),
   ]);
@@ -131,12 +131,18 @@ route('GET', '/api/transactions/summary', async (env, req, url) => {
 });
 
 route('PATCH', '/api/transactions/:id', async (env, req, url, params) => {
-  const { category, applyToMerchant } = await req.json();
-  if (!CATEGORIES.includes(category)) return json({ error: 'Unknown category' }, 400);
-  const tx = await first(env.DB, 'SELECT merchant FROM transactions WHERE id=?', params.id);
+  // countIn: 'YYYY-MM', the month this one counts toward in budgets (it can be the month before or after)
+  const { category, applyToMerchant, countIn } = await req.json();
+  if (category !== undefined && !CATEGORIES.includes(category)) return json({ error: 'Unknown category' }, 400);
+  if (countIn !== undefined && !/^\d{4}-\d{2}$/.test(countIn)) return json({ error: 'countIn must be YYYY-MM' }, 400);
+  const tx = await first(env.DB, 'SELECT merchant, date FROM transactions WHERE id=?', params.id);
   if (!tx) return json({ error: 'Not found' }, 404);
-  const stmts = [env.DB.prepare('UPDATE transactions SET category=?, user_category=1 WHERE id=?').bind(category, params.id)];
+  const stmts = [];
+  // Its own month is saved as its own date (not NULL), so a note on it can't move it again
+  if (countIn) stmts.push(env.DB.prepare('UPDATE transactions SET budget_date=? WHERE id=?').bind(countIn === tx.date.slice(0, 7) ? tx.date : `${countIn}-01`, params.id));
   let updated = 1;
+  if (!category) { if (stmts.length) await env.DB.batch(stmts); return { ok: true, updated }; }
+  stmts.push(env.DB.prepare('UPDATE transactions SET category=?, user_category=1 WHERE id=?').bind(category, params.id));
   if (applyToMerchant && tx.merchant) {
     stmts.push(env.DB.prepare('INSERT INTO rules (pattern, category) VALUES (?, ?) ON CONFLICT(pattern) DO UPDATE SET category=excluded.category').bind(tx.merchant, category));
     stmts.push(env.DB.prepare('UPDATE transactions SET category=?, user_category=1 WHERE LOWER(merchant)=LOWER(?)').bind(category, tx.merchant));

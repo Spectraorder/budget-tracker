@@ -224,6 +224,16 @@ aside#side { display: none; }
   .hero-top { gap: 0; }
 }
 .hero .compare b { font-weight: 500; }
+.hero .figure .of { font-size: 15px; letter-spacing: 0; color: var(--ink-3); margin-left: 4px; }
+/* Living and Bills under the total, each against its own budget */
+.hero-budgets { list-style: none; margin: 4px 0 12px; padding: 0; display: grid; gap: 4px; }
+.hero-budgets a { display: grid; grid-template-columns: 64px minmax(0, 1fr) auto; align-items: center; gap: 12px; padding: 4px 0; font-size: 14px; line-height: 20px; color: var(--ink-2); }
+.hero-budgets a:hover { color: var(--ink); }
+.hb-name { display: flex; align-items: center; gap: 8px; }
+.hb-name .dot { width: 8px; height: 8px; }
+.hb-bar { height: 6px; border-radius: 3px; background: color-mix(in srgb, var(--ink) 8%, transparent); overflow: hidden; }
+.hb-bar span { display: block; height: 100%; border-radius: 3px; }
+.hero-budgets .knum { min-width: 0; }
 .chart { margin-top: 20px; position: relative; }
 .chart svg { display: block; width: 100%; overflow: visible; }
 .chart text { font-family: var(--mono); font-size: 11px; fill: var(--ink-3); }
@@ -1032,3 +1042,5 @@ input:focus, select:focus { outline: none; border-color: var(--accent); box-shad
 .hub-menu.closing { animation: hub-out 170ms var(--ease) forwards; pointer-events: none; }
 .hub-back.closing { animation: fade 170ms var(--ease) reverse forwards; pointer-events: none; }
 @keyframes hub-out { to { opacity: 0; transform: translateY(10px) scale(0.96); } }
+/* Counts in: the month before, the month itself, the month after */
+.count-in button { height: 32px; min-width: 64px; font-size: 13px; }

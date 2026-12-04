@@ -74,6 +74,36 @@ const P2P_RE = /\bzelle\b|\bvenmo\b|cash app|square cash|paypal|apple cash/i;
 const NAME_ON_DATE_RE = /^[a-z][a-z .'-]* on \d{2}\/\d{2}$/i;
 const INVEST_RE = /fidelity|fid bkg|schwab|vanguard|robinhood|e\*?trade|webull|wealthfront|betterment|coinbase|merrill|acorns/i;
 
+// The note on a Zelle payment: Zelle payment from JANE DOE for "12.01.26 - 12.31.26 Rent"
+const memoOf = (name = '') => (name.match(/ for "([^"]*)/) || [])[1] || '';
+const RENT_RE = /\brent\b|\blease\b/i;
+const BILL_RE = /utilit|electric|\bpower\b|\bwater\b|internet|wi-?fi|xfinity|comcast|spectrum|verizon|t-mobile|at&t|renter|insurance/i;
+
+// A roommate paying back their share of rent or a bill offsets that bill, not Living
+function billFromMemo(name) {
+  const memo = memoOf(name);
+  if (RENT_RE.test(memo)) return 'Housing';
+  if (BILL_RE.test(memo)) return 'Bills & Utilities';
+  return null;
+}
+
+/**
+ * The month a payment is for, when its note names a whole calendar month that isn't the month
+ * it arrived in: "12.01.26 - 12.31.26 Rent" paid in November counts in December. Returns the
+ * first day of that month, or null. Partial periods (a bill's 10.05-11.03 cycle) stay put.
+ */
+export function countsInFromMemo(name, date) {
+  const m = memoOf(name).match(/(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})\s*(?:-|–|~|to)\s*(\d{1,2})[./-](\d{1,2})[./-](\d{2,4})/i);
+  if (!m) return null;
+  const [mo1, d1, y1, mo2, d2, y2] = m.slice(1).map(Number);
+  const year = y1 < 100 ? 2000 + y1 : y1;
+  if (mo1 !== mo2 || y1 !== y2 || d1 !== 1 || mo1 < 1 || mo1 > 12) return null;
+  if (d2 !== new Date(Date.UTC(year, mo1, 0)).getUTCDate()) return null;
+  const month = `${year}-${String(mo1).padStart(2, '0')}`;
+  const gap = (year - Number(date.slice(0, 4))) * 12 + mo1 - Number(date.slice(5, 7));
+  return gap !== 0 && Math.abs(gap) <= 2 ? `${month}-01` : null;
+}
+
 /**
  * Transfers that are really spending count in the Living budget: money with people (both ways,
  * so what friends pay you back offsets what you spent), cash withdrawals, wires out, and card
@@ -82,7 +112,7 @@ const INVEST_RE = /fidelity|fid bkg|schwab|vanguard|robinhood|e\*?trade|webull|w
  */
 function transferCategory(detailed = '', text, name) {
   if (INVEST_RE.test(text)) return 'Transfer';
-  if (detailed.endsWith('_FROM_APPS') || P2P_RE.test(text) || NAME_ON_DATE_RE.test(name.trim())) return P2P;
+  if (detailed.endsWith('_FROM_APPS') || P2P_RE.test(text) || NAME_ON_DATE_RE.test(name.trim())) return billFromMemo(name) || P2P;
   if (['TRANSFER_OUT_WITHDRAWAL', 'TRANSFER_OUT_WIRE', 'TRANSFER_OUT_OTHER_TRANSFER_OUT'].includes(detailed)) return 'Other';
   return 'Transfer';
 }

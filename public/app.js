@@ -711,8 +711,10 @@ const shortAccount = (name) => (name || 'Account').replace(/american express/i, 
 // Category as a tinted chip, the account as a tiny card in its Accounts-page color
 function txMeta(t, showDate, withYear) {
   const c = catColor(t.category);
+  // counted in another month's budget (a December rent share paid in November)
+  const elsewhere = t.budget_date && t.budget_date.slice(0, 7) !== t.date.slice(0, 7);
   return `<span class="tx-meta">${showDate ? `<span class="tx-date">${esc(shortDay(t.date, withYear))}</span>` : ''}
-    <span class="chip-cat" style="--c:${c}">${esc(t.category)}</span>
+    <span class="chip-cat" style="--c:${c}">${esc(t.category)}</span>${elsewhere ? `<span class="tx-date">counts in ${esc(monthName(t.budget_date.slice(0, 7), { month: 'short' }))}</span>` : ''}
     <span class="chip-acct"><span class="mini-card ${cardStyle({ type: t.account_type }, t.account)}" aria-hidden="true"></span><span class="ellipsis">${esc(shortAccount(t.account))}</span><span class="mask">${esc(t.mask || '')}</span></span></span>`;
 }
 
@@ -737,6 +739,20 @@ function allowance(ov) {
   return `<div class="allowance"><div class="label">Daily allowance</div>
     <div class="figure-sm">${fmt(left / daysLeft)}<span>/day</span></div>
     <div class="meta">${fmt(left)} left in Living · ${daysLeft} day${daysLeft > 1 ? 's' : ''} to go</div></div>`;
+}
+
+// Living and Bills under the total spent, each against its own budget
+function heroBudgets(ov) {
+  const bs = ov.buckets.filter((b) => b.limit);
+  if (!bs.length) return '';
+  return `<ul class="hero-budgets">${bs.map((b) => {
+    const over = b.spent > b.limit;
+    const w = Math.max(0, Math.min(b.spent / b.limit, 1)) * 100;
+    return `<li><a href="#/activity?cat=${encodeURIComponent(`bucket:${b.key}`)}&month=${ov.month}" aria-label="${esc(b.key)}: ${fmt(b.spent)} of ${fmt(b.limit)}">
+      <span class="hb-name"><span class="dot" style="background:${b.color}"></span>${esc(b.key)}</span>
+      <span class="hb-bar"><span style="width:${w}%;background:${over ? 'var(--neg)' : b.color}"></span></span>
+      <span class="knum"><b class="${over ? 'neg' : ''}">${fmt(b.spent)}</b> / ${fmt(b.limit)}</span></a></li>`;
+  }).join('')}</ul>`;
 }
 
 async function renderOverview() {
@@ -772,10 +788,11 @@ async function renderOverview() {
         <section class="card hero tint-accent">
           <div class="hero-top">
             <div><div class="label">Spent ${ov.isCurrent ? 'so far' : `in ${monthName(ov.month, { month: 'long' })}`}</div>
-              <div class="figure" data-count="${ov.spent}">${fmt(ov.spent)}</div></div>
+              <div class="figure"><span data-count="${ov.spent}">${fmt(ov.spent)}</span>${ov.totalBudget ? `<span class="of">of ${fmt(ov.totalBudget)}</span>` : ''}</div></div>
             ${allowance(ov)}
           </div>
-          <div class="compare small">${ov.totalBudget ? `${fmt(ov.totalBudget)} budget · ` : ''}${compare}</div>
+          ${heroBudgets(ov)}
+          <div class="compare small">${compare}</div>
           <div class="chart" id="chart"></div>
           <div class="legend"><span><i style="background:var(--accent)"></i>${esc(monthName(ov.month, { month: 'long' }))}</span>
             <span><i style="background:var(--ink-3);opacity:.55"></i>${esc(prevName)}</span></div>
@@ -1600,6 +1617,13 @@ function bindTxRows(container, rows, done) {
 function editTx(t, cats, done) {
   let chosen = t.category;
   const name = nice(t.merchant || t.name);
+  // Zelle and Venmo are many people, so one payment's category shouldn't become all of theirs
+  const p2p = /^(zelle|venmo|cash app|paypal|apple cash)$/i.test(t.merchant || '');
+  const ownMonth = t.date.slice(0, 7);
+  const startCountIn = (t.budget_date || t.date).slice(0, 7);
+  let countIn = startCountIn;
+  const countMonths = [shiftMonth(ownMonth, -1), ownMonth, shiftMonth(ownMonth, 1)];
+  if (!countMonths.includes(countIn)) countMonths.push(countIn);
   const s = openSheet(`
     <div class="sheet-head">${tile(t)}<div class="grow"><div class="title ellipsis">${esc(name)}</div>
       <div class="meta">${esc(dayLabel(t.date, true))} · ${esc(t.account)} ····${esc(t.mask)}${t.pending ? ' · pending' : ''}</div></div>
@@ -1607,8 +1631,11 @@ function editTx(t, cats, done) {
     ${t.name && t.name !== t.merchant ? `<div class="meta" style="margin-top:8px">${esc(t.name)}</div>` : ''}
     <div class="sheet-label">Category</div>
     <div class="cat-grid">${cats.map((c) => `<button type="button" data-c="${esc(c)}" class="${c === t.category ? 'on' : ''}">${dot(c)}<span class="ellipsis">${esc(c)}</span></button>`).join('')}</div>
-    <label class="check-row"><span class="grow">Use for every purchase from ${esc(name)}</span>
-      <span class="switch"><input type="checkbox" id="always" ${t.merchant ? 'checked' : ''}><span></span></span></label>
+    <label class="check-row"><span class="grow">Use for every ${p2p ? 'payment through' : 'purchase from'} ${esc(name)}</span>
+      <span class="switch"><input type="checkbox" id="always" ${t.merchant && !p2p ? 'checked' : ''}><span></span></span></label>
+    <div class="sheet-label">Counts in</div>
+    <div class="seg-mini count-in" role="group" aria-label="Month it counts in">${countMonths.map((m) => `<button type="button" data-m="${m}" aria-pressed="${m === countIn}">${esc(monthName(m, { month: 'short' }))}</button>`).join('')}</div>
+    <div class="meta" style="margin:8px 0 16px">For a payment that belongs to another month, like a roommate's share of next month's rent</div>
     ${t.merchant ? `<div class="sheet-label" style="margin-top:0">Icon for ${esc(name)}</div>
       <div class="swatches" role="group" aria-label="Icon">
         ${t.has_logo ? `<button type="button" class="swatch auto" data-icon="logo">Logo</button>` : ''}
@@ -1621,6 +1648,9 @@ function editTx(t, cats, done) {
     <div style="display:flex;gap:8px"><button class="btn secondary" id="cancel" style="flex:1">Cancel</button><button class="btn" id="save" style="flex:2">Save</button></div>`);
   s.querySelectorAll('[data-c]').forEach((b) => (b.onclick = () => {
     chosen = b.dataset.c; s.querySelectorAll('[data-c]').forEach((x) => x.classList.toggle('on', x === b));
+  }));
+  s.querySelectorAll('[data-m]').forEach((b) => (b.onclick = () => {
+    countIn = b.dataset.m; s.querySelectorAll('[data-m]').forEach((x) => x.setAttribute('aria-pressed', String(x === b)));
   }));
   // Icon choice: 'logo' (Plaid's logo), 'auto' (category icon), a tile color, or 'image' (your own image link)
   const startIcon = t.icon ? 'image' : t.tile_color || (t.logo_hidden || !t.has_logo ? 'auto' : 'logo');
@@ -1654,7 +1684,12 @@ function editTx(t, cats, done) {
           image: iconChoice === 'image' ? imageUrl() : null,
         } });
       }
-      const r = await api(`/api/transactions/${encodeURIComponent(t.id)}`, { method: 'PATCH', body: { category: chosen, applyToMerchant: s.querySelector('#always').checked } });
+      const always = s.querySelector('#always').checked;
+      const body = {};
+      // only what changed: re-saving the same category would mark it as picked by you
+      if (chosen !== t.category || (always && countIn === startCountIn)) Object.assign(body, { category: chosen, applyToMerchant: always });
+      if (countIn !== startCountIn) body.countIn = countIn;
+      const r = Object.keys(body).length ? await api(`/api/transactions/${encodeURIComponent(t.id)}`, { method: 'PATCH', body }) : { updated: 1 };
       closeSheet(); toast(r.updated > 1 ? `Updated ${r.updated} transactions` : 'Saved'); done();
     } catch (e) { toast(e.message); }
   };

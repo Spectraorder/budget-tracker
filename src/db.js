@@ -1,5 +1,5 @@
 import { cleanName } from './names.js';
-import { categorize } from './categories.js';
+import { categorize, countsInFromMemo, P2P } from './categories.js';
 
 const SCHEMA = [
   `CREATE TABLE IF NOT EXISTS items (
@@ -41,7 +41,13 @@ const SCHEMA = [
 const MIGRATIONS = [
   'ALTER TABLE merchant_prefs ADD COLUMN tile_color TEXT',
   'ALTER TABLE merchant_prefs ADD COLUMN icon_url TEXT', // your own icon image for a merchant
+  // The day a transaction counts on for budgets, when that's not the day it happened
+  // (a roommate's rent share for December that arrives in November). NULL = its own date.
+  'ALTER TABLE transactions ADD COLUMN budget_date TEXT',
 ];
+
+// The date a transaction counts on for budgets and spending totals (table aliased t)
+export const COUNT_DATE = 'COALESCE(t.budget_date, t.date)';
 
 // Logo to show for a transaction row aliased t, honoring merchant_prefs (join aliased p)
 export const LOGO_SQL = `CASE WHEN p.hide_logo=1 THEN NULL ELSE t.logo END`;
@@ -102,6 +108,24 @@ export async function ensureSchema(db) {
       .map((r) => [r.id, categorize({ name: r.name, merchant: r.merchant, personal_finance_category: { primary: r.plaid_category, detailed: r.plaid_detailed } }, rules)])
       .filter(([, c]) => c !== 'Transfer');
     if (moves.length) await batchChunks(db, moves.map(([id, c]) => db.prepare('UPDATE transactions SET category=? WHERE id=?').bind(c, id)));
+  }
+  // Once: Zelle notes sort roommates' shares of rent and bills into Bills, and a note naming
+  // a whole month ("12.01.26 - 12.31.26 Rent") makes the payment count in that month
+  const memos = await db.prepare("INSERT OR IGNORE INTO settings (key, value) VALUES ('memoRules', '1')").run();
+  if (memos.meta.changes) {
+    const rules = await all(db, 'SELECT pattern, category FROM rules');
+    const rows = await all(db, `SELECT id, date, name, merchant, category, user_category, budget_date, plaid_category, plaid_detailed
+      FROM transactions WHERE name LIKE '% for "%'`);
+    const stmts = [];
+    for (const r of rows) {
+      if (!r.user_category && r.category === P2P) {
+        const c = categorize({ name: r.name, merchant: r.merchant, personal_finance_category: { primary: r.plaid_category, detailed: r.plaid_detailed } }, rules);
+        if (c !== r.category) stmts.push(db.prepare('UPDATE transactions SET category=? WHERE id=?').bind(c, r.id));
+      }
+      const on = !r.budget_date && countsInFromMemo(r.name, r.date);
+      if (on) stmts.push(db.prepare('UPDATE transactions SET budget_date=? WHERE id=?').bind(on, r.id));
+    }
+    if (stmts.length) await batchChunks(db, stmts);
   }
   ready = true;
 }

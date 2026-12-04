@@ -49,6 +49,8 @@ Transfers that are really spending do count, in the Living budget. Zelle, Venmo 
 - brokerage transfers such as Fidelity
 - deposits and wires coming in
 
+A Zelle note can say what a payment is for. A roommate's share of rent ("rent" in the note) goes to **Housing**, and a share of a bill (utilities, power, internet, insurance) goes to **Bills & Utilities**. Both offset the bill in your Bills budget, not Living. When the note names a whole month that isn't the month it arrived in, the payment counts in that month: "12.01.26 - 12.31.26 Rent" paid in November offsets December's rent. Any transaction can also be moved to the month before or after with **Counts in** when you tap it.
+
 ## Tools
 
 Nothing is installed system-wide. [uv](https://docs.astral.sh/uv/) provides Python, and uv's `nodejs-wheel` package provides Node.js for Cloudflare's `wrangler`.
