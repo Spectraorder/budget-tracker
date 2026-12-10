@@ -31,11 +31,13 @@ async function dailyLiving(db, month) {
 }
 
 export async function netWorth(db) {
-  const accts = await all(db, 'SELECT type, current FROM accounts WHERE hidden=0');
+  const accts = await all(db, 'SELECT type, current, available FROM accounts WHERE hidden=0');
   let assets = 0;
   let liabilities = 0;
   for (const a of accts) {
-    const v = a.current || 0;
+    // Checking and savings: the available balance, which is what the bank shows. The "current"
+    // (ledger) balance can lag a day or two behind deposits that have already landed.
+    const v = (a.type === 'depository' ? a.available ?? a.current : a.current) || 0;
     if (a.type === 'credit' || a.type === 'loan') liabilities += Math.abs(v);
     else assets += v;
   }

@@ -1957,7 +1957,9 @@ async function renderAccounts() {
       ${it.status !== 'ok' ? `<div class="notice">${icon('alert')}<div class="grow">Needs to reconnect<div class="meta">${esc(it.last_error || it.status)}</div></div><button class="btn" data-fix="${esc(it.item_id)}">Reconnect</button></div>` : ''}
       <section class="card"><div class="rows">
         ${accounts.filter((a) => a.item_id === it.item_id).map((a) => {
-          const bal = (a.type === 'credit' || a.type === 'loan') ? -Math.abs(a.current || 0) : (a.current || 0);
+          // checking and savings show the available balance, like the bank (and the cards above) do
+          const bal = (a.type === 'credit' || a.type === 'loan') ? -Math.abs(a.current || 0)
+            : ((a.type === 'depository' ? a.available ?? a.current : a.current) || 0);
           const hs = holdings.filter((h) => h.account_id === a.account_id);
           return `<div style="${a.hidden ? 'opacity:.5' : ''}"><span class="grow" style="min-width:0"><span class="acct-name"><span class="ellipsis">${esc(a.name)}</span><span class="muted mono">····${esc(a.mask)}</span></span>
               <span class="meta" style="display:block">${esc(a.subtype || a.type)}${a.hidden ? ' · hidden from totals' : ''}</span></span>
