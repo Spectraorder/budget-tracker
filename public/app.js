@@ -684,25 +684,6 @@ function splitBar(g, thick = false) {
     ${over && thick ? `<div class="over-key"><i aria-hidden="true"></i>Over budget by ${fmt(g.spent - g.limit)}</div>` : ''}`;
 }
 
-/** Donut ring. segments: [{ value, color }]; limit sets a full circle. */
-function ring({ size = 168, stroke = 14, limit = 0, segments = [], track = 'var(--raised)' }) {
-  const c = size / 2;
-  const r = (size - stroke) / 2;
-  const C = 2 * Math.PI * r;
-  const total = segments.reduce((s, x) => s + Math.max(x.value, 0), 0);
-  const denom = Math.max(limit, total, 1);
-  const gap = segments.filter((s) => s.value > 0).length > 1 ? 2.5 : 0;
-  let off = 0;
-  const arcs = segments.filter((s) => s.value > 0).map((s) => {
-    const len = (s.value / denom) * C;
-    const arc = `<circle class="ring-seg" style="--C:${C.toFixed(1)}" r="${r}" cx="${c}" cy="${c}" fill="none" stroke="${s.color}" stroke-width="${stroke}"
-      stroke-dasharray="${Math.max(len - gap, 0.5).toFixed(2)} ${C.toFixed(2)}" stroke-dashoffset="${(-off).toFixed(2)}"/>`;
-    off += len;
-    return arc;
-  }).join('');
-  return `<svg class="ring" width="${size}" height="${size}" viewBox="0 0 ${size} ${size}" aria-hidden="true">
-    <g transform="rotate(-90 ${c} ${c})"><circle r="${r}" cx="${c}" cy="${c}" fill="none" stroke="${track}" stroke-width="${stroke}"/>${arcs}</g></svg>`;
-}
 
 // "American Express Gold Card" -> "Amex Gold", "Adv SafeBalance Banking" -> "SafeBalance"
 const shortAccount = (name) => (name || 'Account').replace(/american express/i, 'Amex').replace(/^adv\s+/i, '')
@@ -1720,87 +1701,67 @@ async function renderBudgets() {
     return ov.plannedIncome ? 'Your starting amount' : 'Not set: using your usual income';
   };
 
-  const statusOf = (s, lim) => (!lim ? 'none' : s >= lim ? 'over' : 'ok');
-  const words = (s, lim) => {
-    const st = statusOf(s, lim);
-    if (st === 'over') return `<span class="status over">${fmt(s - lim)} over</span>`;
-    if (st === 'ok') return `<span class="status ok">${fmt(lim - s)} left</span>`;
-    return '<span class="status sec">No budget set</span>';
+  // A ledger: one table per budget, a row per group and category, each number once in its column.
+  // Living rows carry a tick for where spending should be by today (bills land on fixed dates).
+  const paceAt = ov.isCurrent ? ov.dayNum / ov.daysInMonth : null;
+  const activity = (cat) => `#/activity?cat=${encodeURIComponent(cat)}&month=${ov.month}`;
+  const meter = (spent, limit, color, pace) => {
+    if (!limit) return '<span class="lg-meter none"></span>';
+    const over = spent > limit;
+    const w = Math.max(0, Math.min(spent / limit, 1)) * 100;
+    return `<span class="lg-meter${over ? ' over' : ''}"><span style="width:${w}%;${over ? '' : `background:${color}`}"></span>${pace != null && !over ? `<i style="left:${pace * 100}%"></i>` : ''}</span>`;
   };
-  const catRow = (c) => {
-    const pct = c.limit ? c.spent / c.limit : 0;
-    const st = statusOf(c.spent, c.limit);
-    return `<li class="${c.spent || c.limit ? '' : 'zero'}">
-      <div class="cat-line"><span class="dot" style="background:${catColor(c.category)}"></span><span class="grow">${esc(c.category)}</span>
-        <span class="num">${fmt(c.spent)}</span>${c.limit ? `<span class="num of">/ ${fmt(c.limit)}</span>` : ''}</div>
-      ${c.limit ? `<div class="mini-bar ${st}"><span style="width:${Math.max(0, Math.min(pct, 1)) * 100}%"></span></div>` : ''}</li>`;
-  };
+  const leftCell = (spent, limit) => (!limit ? '<span class="lg-none">No budget</span>'
+    : spent > limit ? `<span class="neg">${fmt(spent - limit)} over</span>` : fmt(limit - spent));
+  const row = ({ name, color, spent, limit, href, kind, pace }) => `
+    <a class="lg-row ${kind}${!spent && !limit ? ' zero' : ''}" href="${href}" aria-label="${esc(name)}: ${fmt(spent)} spent${limit ? ` of ${fmt(limit)}` : ''}">
+      <span class="lg-name"><span class="dot" style="background:${color}"></span><span class="ellipsis">${esc(name)}</span></span>
+      <span class="lg-num lg-budget">${limit ? fmt(limit) : '—'}</span>
+      <span class="lg-num lg-spent">${fmt(spent)}</span>
+      <span class="lg-num lg-left">${leftCell(spent, limit)}</span>
+      ${meter(spent, limit, color, pace)}
+    </a>`;
 
-  const bucketCard = (b) => {
+  const ledger = (b) => {
     const gs = ov.groups.filter((g) => g.bucket === b.key);
-    // Bills ring shows categories; Living ring shows groups
-    const segments = b.key === 'Bills'
-      ? gs.flatMap((g) => g.cats).filter((c) => c.spent > 0).map((c) => ({ value: c.spent, color: catColor(c.category) }))
-      : gs.filter((g) => g.spent > 0).map((g) => ({ value: g.spent, color: g.color }));
-    const st = statusOf(b.spent, b.limit);
+    const pace = b.pace ? paceAt : null;
+    // categories with nothing spent and no budget are left out; a group shows its categories
+    // only when more than one has something, and a budget with a single group (Bills) lists them directly
+    const active = (cats) => cats.filter((c) => c.spent || c.limit);
+    const catRow = (c, kind) => row({ name: c.category, color: catColor(c.category), spent: c.spent, limit: c.limit, href: activity(c.category), kind, pace });
+    const rows = gs.length === 1
+      ? active(gs[0].cats).map((c) => catRow(c, 'group')).join('')
+      : gs.map((g) => row({ name: g.key, color: g.color, spent: g.spent, limit: g.limit, href: activity(`group:${g.key}`), kind: 'group', pace })
+        + (active(g.cats).length > 1 ? active(g.cats).map((c) => catRow(c, 'cat')).join('') : '')).join('');
     const left = (b.limit || 0) - b.spent;
-    return `<section class="card bucket" style="--tint:${b.color}">
-      <div class="hero-ring small-ring">
-        ${ring({ size: 168, stroke: 14, limit: b.limit || b.spent || 1, segments,
-          track: st === 'over' ? 'color-mix(in srgb, var(--neg) 30%, var(--raised))' : 'var(--raised)' })}
-        <div class="ring-center">
-          ${b.limit ? `<div class="small sec">${left >= 0 ? 'Left' : 'Over'}</div>
-            <div class="ring-fig num ${left < 0 ? 'neg' : ''}" data-count="${Math.abs(left)}">${fmt(Math.abs(left))}</div>
-            <div class="meta">of ${fmt(b.limit)}</div>`
-          : `<div class="small sec">Spent</div><div class="ring-fig num" data-count="${b.spent}">${fmt(b.spent)}</div>`}
+    return `<section class="card ledger">
+      <header class="lg-head">
+        <div class="lg-title">
+          <h2><span class="dot" style="background:${b.color}"></span>${esc(b.key)}</h2>
+          <div class="meta">${COVERS[b.key]}</div>
         </div>
-      </div>
-      <div class="bucket-side">
-        <div class="bname"><span class="dot" style="background:${b.color}"></span>${esc(b.key)} budget</div>
-        <div class="meta" style="margin:2px 0 8px">${COVERS[b.key]}</div>
-        <div class="gcard-fig"><b class="num">${fmt(b.spent)}</b> <span class="sec">spent${b.limit ? ` of ${fmt(b.limit)}` : ' this month'}</span></div>
-        ${words(b.spent, b.limit)}
-        <label class="limit-field" style="margin-top:16px"><span class="limit-label">Budget for ${esc(monthShort)}</span>
-          <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="bucket:${esc(b.key)}" inputmode="decimal" placeholder="${Math.round(b.average) || 0}" value="${b.limit || ''}" aria-label="${esc(b.key)} budget for ${esc(monthName(ov.month))} in dollars"></span></label>
-        <div class="meta since">${sinceNote(`bucket:${b.key}`)}</div>
-        <div class="meta" style="margin-top:4px">${b.average ? `Usually ${fmt(b.average)} a month · <button type="button" class="link-btn" data-use-avg="${esc(b.key)}" data-avg="${Math.ceil(b.average / 10) * 10}">use this</button>` : 'No spending in the 3 months before'}</div>
-      </div>
-    </section>`;
-  };
-
-  const groupCard = (g) => {
-    const st = statusOf(g.spent, g.limit);
-    const pct = g.limit ? Math.max(0, Math.round((g.spent / g.limit) * 100)) : null; // refunds can make spending negative
-    return `<section class="card gcard" style="--tint:${g.color}">
-      <div class="gcard-top">
-        <div class="gring">${ring({ size: 64, stroke: 7, limit: g.limit || g.spent || 1, segments: [{ value: g.spent, color: st === 'over' ? 'var(--neg)' : g.color }] })}
-          <span class="gring-label num">${pct != null ? `${pct}%` : '—'}</span></div>
-        <div class="grow">
-          <div class="bname">${esc(g.key)}</div>
-          <div class="gcard-fig"><b class="num">${fmt(g.spent)}</b>${g.limit ? ` <span class="sec">of ${fmt(g.limit)}</span>` : ' <span class="sec">spent</span>'}</div>
-          ${words(g.spent, g.limit)}
+        <div class="lg-total">
+          <div class="lg-total-fig"><b class="num">${fmt(b.spent)}</b>${b.limit ? `<span> of ${fmt(b.limit)}</span>` : '<span> spent</span>'}</div>
+          <div class="lg-total-sub ${b.limit && left < 0 ? 'neg' : ''}">${b.limit ? (left < 0 ? `${fmt(-left)} over` : `${fmt(left)} left`) : 'No budget set'}</div>
         </div>
+      </header>
+      ${meter(b.spent, b.limit, b.color, pace).replace('lg-meter', 'lg-meter lg-meter-lg')}
+      <div class="lg-table" role="table" aria-label="${esc(b.key)} by category">
+        <div class="lg-row lg-cols" role="row"><span>Category</span><span class="lg-num">Budget</span><span class="lg-num">Spent</span><span class="lg-num">Left</span><span></span></div>
+        ${rows}
       </div>
-      ${splitBar(g, true)}
-      <ul class="cat-list">${g.cats.map((c) => catRow(c)).join('')}</ul>
+      <div class="lg-foot meta">${sinceNote(`bucket:${b.key}`)}</div>
     </section>`;
   };
 
   const anyLimit = ov.buckets.some((b) => b.limit);
-  const bills = ov.groups.filter((g) => g.bucket === 'Bills');
-  const living = ov.groups.filter((g) => g.bucket === 'Living');
 
   $app.innerHTML = `${monthBar(ov, 'Budgets')}
-    <div class="buckets">${ov.buckets.map(bucketCard).join('')}</div>
     ${budgetIncomeCard(ov, incomeNote())}
-    <p class="auto-note">${icon('budgets')}<span>${anyLimit
-      ? 'Category limits are set for you: each one gets a share of its budget in proportion to what you usually spend there.'
-      : 'Set your Living and Bills budgets above. Every category below then gets its own limit automatically, based on what you usually spend.'}</span></p>
-
-    <h2 class="section-title">Living</h2>
-    <div class="gcards">${living.map((g) => groupCard(g)).join('')}</div>
-    <h2 class="section-title">Bills</h2>
-    <div class="gcards">${bills.map((g) => groupCard(g)).join('')}</div>
+    <p class="lg-note">${anyLimit
+      ? 'Category budgets are shares of Living and Bills, in proportion to what you usually spend in each'
+      : 'Set your Living and Bills budgets above, and every category gets its share automatically, based on what you usually spend'}${paceAt != null ? '. The tick on Living bars is where spending would be today at an even pace' : ''}</p>
+    <div class="ledgers">${ov.buckets.map(ledger).join('')}</div>
 
     <div class="sticky-save" id="savebar" hidden><span class="small sec">Unsaved changes</span>
       <button class="btn secondary" id="discard">Discard</button><button class="btn" id="save">Save</button></div>`;
@@ -1838,25 +1799,46 @@ function budgetIncomeCard(ov, note = '') {
   const basis = ov.plannedIncome || Math.max(earned, ov.isCurrent ? ov.avgIncome : 0);
   const scale = Math.max(basis, budgeted, 1);
   const free = basis - budgeted;
-  const seg = (v, color, label) => (v > 0 ? `<span style="width:${(v / scale) * 100}%;background:${color}" title="${esc(label)} ${fmt(v)}"></span>` : '');
-  return `<section class="card bud-income tint-pos">
-    <div class="bi-figs">
-      <div><div class="small sec">Earned in ${esc(monthName(ov.month, { month: 'long' }))}</div><div class="bi-fig num pos">${fmt(earned)}</div>
-        ${ov.isCurrent && ov.avgIncome ? `<div class="meta">Usually ${fmt(ov.avgIncome)} a month</div>` : ''}</div>
-      <div><div class="small sec">Budgeted</div><div class="bi-fig num">${fmt(budgeted)}</div>
-        <div class="meta">Living ${fmt(living)} · Bills ${fmt(bills)}</div></div>
-      <div><div class="small sec">${free >= 0 ? 'Left to save' : 'Budgets exceed income by'}</div><div class="bi-fig num ${free >= 0 ? '' : 'neg'}">${fmt(Math.abs(free))}</div>
-        <div class="meta">${basis ? `${Math.round((budgeted / basis) * 100)}% of ${ov.plannedIncome ? 'expected income' : earned >= basis ? 'income' : 'usual income'} is budgeted` : 'No income recorded'}</div></div>
+  const pct = (v) => `${Math.round((v / scale) * 100)}%`;
+  // The plan: expected income split into Living, Bills and what's left to save, one bar
+  const part = (v, color, label) => (v > 0 ? `<span class="plan-part" style="width:${(v / scale) * 100}%">
+      <span class="plan-fill" style="background:${color}"></span>
+      <span class="plan-label"><span>${esc(label)}</span><b class="num">${fmt(v)}</b></span></span>` : '');
+  const SAVE = 'color-mix(in srgb, var(--pos) 70%, var(--card))';
+  const monthLong = esc(monthName(ov.month, { month: 'long' }));
+  const forMonth = esc(monthName(ov.month));
+  // the three amounts you set, side by side, each with its usual amount one click away
+  const field = ({ label, dot, key, value, placeholder, hint }) => `<label class="pf">
+      <span class="pf-label">${dot ? `<span class="dot" style="background:${dot}"></span>` : ''}${esc(label)}</span>
+      <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="${key}" inputmode="decimal" placeholder="${placeholder}" value="${value || ''}" aria-label="${esc(label)} for ${forMonth} in dollars"></span>
+      <span class="meta">${hint}</span></label>`;
+  const bucketField = (b) => field({
+    label: `${b.key} budget`, dot: b.color, key: `bucket:${esc(b.key)}`, value: b.limit, placeholder: Math.round(b.average) || 0,
+    hint: b.average
+      ? `Usually ${fmt(b.average)} <button type="button" class="link-btn" data-use-avg="${esc(b.key)}" data-avg="${Math.ceil(b.average / 10) * 10}">Use</button>`
+      : 'No spending in the 3 months before',
+  });
+  return `<section class="card plan">
+    <header class="plan-head">
+      <div><h2>Plan for ${monthLong}</h2>
+        <div class="meta">Expected income, split between your two budgets and savings</div></div>
+    </header>
+    <div class="plan-fields">
+      ${field({
+        label: 'Expected income', key: 'income', value: ov.plannedIncome, placeholder: Math.round(ov.avgIncome) || 0,
+        hint: ov.avgIncome ? `Usually ${fmt(ov.avgIncome)} <button type="button" class="link-btn" data-use-income="${Math.round(ov.avgIncome * 100) / 100}">Use</button>` : note,
+      })}
+      ${ov.buckets.map(bucketField).join('')}
     </div>
-    <div class="bi-expect">
-      <label class="limit-field"><span class="limit-label">Expected income for ${esc(monthName(ov.month, { month: 'long' }))}</span>
-        <span class="money-wrap"><span aria-hidden="true">$</span><input data-b="income" inputmode="decimal" placeholder="${Math.round(ov.avgIncome) || 0}" value="${ov.plannedIncome || ''}" aria-label="Expected income for ${esc(monthName(ov.month))} in dollars"></span></label>
-      <div class="meta">${note}${ov.avgIncome ? ` · usually ${fmt(ov.avgIncome)} · <button type="button" class="link-btn" data-use-income="${Math.round(ov.avgIncome * 100) / 100}">use this</button>` : ''}</div>
+    <div class="plan-bar" role="img" aria-label="Living ${fmt(living)}, Bills ${fmt(bills)}, ${free >= 0 ? `left to save ${fmt(free)}` : `${fmt(-free)} more than income`} of ${fmt(basis)}">
+      ${part(living, '#7c9cff', 'Living')}${part(bills, '#c9a24a', 'Bills')}${part(free, SAVE, 'Left to save')}
     </div>
-    <div class="bi-bar" role="img" aria-label="Living ${fmt(living)} and Bills ${fmt(bills)} out of ${fmt(basis)} income">
-      ${seg(living, '#7c9cff', 'Living')}${seg(bills, '#c9a24a', 'Bills')}${seg(free, 'color-mix(in srgb, var(--pos) 55%, transparent)', 'Left to save')}
-    </div>
-    <div class="bi-key small sec"><span><i style="background:#7c9cff"></i>Living</span><span><i style="background:#c9a24a"></i>Bills</span>${free > 0 ? '<span><i style="background:color-mix(in srgb, var(--pos) 55%, transparent)"></i>Left to save</span>' : ''}</div>
+    <dl class="plan-stats">
+      <div><dt>Earned in ${monthLong}</dt><dd class="num">${fmt(earned)}</dd>${ov.isCurrent && ov.avgIncome ? `<span class="meta">Usually ${fmt(ov.avgIncome)}</span>` : ''}</div>
+      <div><dt>Budgeted</dt><dd class="num">${fmt(budgeted)}</dd><span class="meta">${basis ? `${pct(budgeted)} of ${ov.plannedIncome ? 'expected' : 'usual'} income` : 'No income recorded yet'}</span></div>
+      <div><dt>Spent</dt><dd class="num">${fmt(ov.spent)}</dd><span class="meta">${budgeted ? `${Math.round((ov.spent / budgeted) * 100)}% of budgets` : 'No budgets set'}</span></div>
+      <div><dt>${free >= 0 ? 'Left to save' : 'Over income by'}</dt><dd class="num ${free >= 0 ? 'pos' : 'neg'}">${fmt(Math.abs(free))}</dd><span class="meta">${basis ? `${pct(Math.abs(free))} of income` : ''}</span></div>
+    </dl>
   </section>`;
 }
 
