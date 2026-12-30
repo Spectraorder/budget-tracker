@@ -40,7 +40,12 @@ async function accessUser(req, env) {
   } catch { return null; }
 }
 
+// `wrangler dev` on this computer: only reachable from here, so no password. The deployed app is
+// never served under these names, so this can't open it up.
+const LOCAL_HOSTS = new Set(['127.0.0.1', 'localhost', '[::1]']);
+
 async function authorized(req, env) {
+  if (LOCAL_HOSTS.has(new URL(req.url).hostname)) return true;
   if (await accessUser(req, env)) return true;
   const expected = env.APP_PASSWORD || '';
   const got = (req.headers.get('Authorization') || '').replace(/^Bearer /, '');

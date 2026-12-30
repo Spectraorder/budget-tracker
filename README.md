@@ -68,7 +68,7 @@ Nothing is installed system-wide. [uv](https://docs.astral.sh/uv/) provides Pyth
    ```powershell
    uv run scripts/import_items.py http://127.0.0.1:8787
    ```
-4. Open http://127.0.0.1:8787 and sign in with `APP_PASSWORD`.
+4. Open http://127.0.0.1:8787. It opens without a password: the dev server only listens on this computer. `APP_PASSWORD` is still used by the import script and by the deployed app when Cloudflare Access is off.
 
 ## Deploy (free, always on)
 
